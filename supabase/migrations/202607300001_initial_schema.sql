@@ -1,4 +1,5 @@
 create extension if not exists "pgcrypto";
+create extension if not exists "btree_gist";
 
 create type public.table_status as enum ('available', 'occupied');
 create type public.order_status as enum ('pending', 'confirmed', 'cooking', 'ready', 'served', 'paid', 'cancelled');
