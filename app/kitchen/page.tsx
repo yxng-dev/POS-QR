@@ -42,7 +42,7 @@ const columns: Array<{ status: OrderStatus; vi: string; de: string; actionVi: st
 
 export default function KitchenPage() {
   const { locale } = useI18n();
-  const { staff, loading: authLoading, signOut } = useStaffAuth();
+  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "kitchen"]);
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [station, setStation] = useState("ALL");

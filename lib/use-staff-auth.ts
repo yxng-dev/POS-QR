@@ -3,15 +3,17 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { homeForRole, type StaffRole } from "@/lib/role-routes";
 
 export type StaffProfile = {
   id: string;
   name: string;
-  role: "admin" | "kitchen" | "waiter" | "cashier";
+  role: StaffRole;
 };
 
-export function useStaffAuth() {
+export function useStaffAuth(allowedRoles?: StaffRole[]) {
   const router = useRouter();
+  const allowedKey = allowedRoles?.join(",") ?? "";
   const [staff, setStaff] = useState<StaffProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,15 +39,21 @@ export function useStaffAuth() {
         return;
       }
 
+      const profile = data as StaffProfile;
+      if (allowedKey && !allowedKey.split(",").includes(profile.role)) {
+        router.replace(homeForRole(profile.role));
+        return;
+      }
+
       if (active) {
-        setStaff(data as StaffProfile);
+        setStaff(profile);
         setLoading(false);
       }
     }
 
     verify();
     return () => { active = false; };
-  }, [router]);
+  }, [router, allowedKey]);
 
   async function signOut() {
     await supabase.auth.signOut();

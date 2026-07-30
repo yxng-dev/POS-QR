@@ -1,6 +1,6 @@
-import type { StaffProfile } from "@/lib/use-staff-auth";
+export type StaffRole = "admin" | "kitchen" | "waiter" | "cashier";
 
-export function homeForRole(role: StaffProfile["role"]) {
+export function homeForRole(role: StaffRole) {
   switch (role) {
     case "kitchen":
       return "/kitchen";

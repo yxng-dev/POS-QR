@@ -146,6 +146,44 @@ a { color: inherit; text-decoration: none; }
 .stat-panel { background: white; border: 1px solid var(--line); border-radius: 20px; padding: 22px; color: var(--coral); }
 .stat-panel span { display: block; color: #817a73; font-size: 11px; margin: 25px 0 7px; text-transform: uppercase; letter-spacing: .08em; }
 .stat-panel strong { color: var(--ink); font-family: var(--font-serif); font-size: 34px; }
+.report-range { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: white; }
+.report-range button { border: 0; border-radius: 999px; background: transparent; color: #8a837b; padding: 8px 12px; font-size: 9px; font-weight: 700; cursor: pointer; }
+.report-range button.active { background: var(--ink); color: white; }
+.report-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 14px; margin-top: 14px; }
+.revenue-chart, .top-items-report { min-height: 360px; background: white; border: 1px solid var(--line); border-radius: 20px; padding: 21px; }
+.revenue-chart > header { display: flex; justify-content: space-between; align-items: flex-start; }
+.revenue-chart h2, .top-items-report h2, .settings-panel h2 { font-family: var(--font-serif); font-size: 29px; margin: 0; }
+.revenue-chart > header > strong { color: var(--coral); font-family: var(--font-serif); font-size: 25px; }
+.chart-bars { height: 255px; display: flex; align-items: flex-end; gap: 7px; padding-top: 25px; }
+.chart-bars > div { min-width: 18px; flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; }
+.chart-bars span { width: min(100%, 36px); min-height: 4px; border-radius: 7px 7px 2px 2px; background: linear-gradient(#ef7457, #d94e31); }
+.chart-bars small { color: #938c84; font-size: 8px; white-space: nowrap; }
+.chart-bars > p { width: 100%; align-self: center; text-align: center; color: #aaa39b; font-size: 11px; }
+.top-items-report > header { margin-bottom: 15px; }
+.top-items-report > div:not(.empty-state) { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+.top-items-report > div > span { width: 28px; height: 28px; border-radius: 9px; background: #f0ebe4; color: var(--coral); display: grid; place-items: center; font-size: 9px; font-weight: 800; }
+.top-items-report p { min-width: 0; margin: 0; }
+.top-items-report p b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.top-items-report p small { color: #938c84; font-size: 8px; }
+.top-items-report > div > strong { font-family: var(--font-serif); font-size: 14px; }
+.settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: start; }
+.settings-tabs { border: 1px solid var(--line); border-radius: 18px; background: white; padding: 8px; }
+.settings-tabs button { width: 100%; border: 0; border-radius: 11px; background: transparent; color: #817b73; padding: 11px; display: flex; align-items: center; gap: 9px; text-align: left; font-size: 10px; cursor: pointer; }
+.settings-tabs button.active { background: var(--ink); color: white; }
+.settings-panel { min-height: 480px; border: 1px solid var(--line); border-radius: 20px; background: white; padding: 23px; }
+.settings-panel > header { margin-bottom: 23px; }
+.settings-panel > header p { color: #8d867e; font-size: 10px; margin: 7px 0 0; }
+.settings-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; margin-bottom: 20px; }
+.settings-form-grid label { color: #817a72; font-size: 9px; font-weight: 700; display: grid; gap: 7px; }
+.settings-form-grid label.wide { grid-column: 1/-1; }
+.settings-form-grid input:not([type="checkbox"]), .settings-form-grid select, .kitchen-setting-list input, .kitchen-setting-list select { width: 100%; min-height: 43px; border: 1px solid var(--line); border-radius: 10px; background: #faf8f4; padding: 0 11px; outline: 0; }
+.settings-check { display: flex !important; align-items: center; grid-auto-flow: column; justify-content: start; }
+.settings-check input { width: 16px; height: 16px; }
+.settings-section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
+.kitchen-setting-list { display: grid; gap: 8px; margin-bottom: 19px; }
+.kitchen-setting-list > div { display: grid; grid-template-columns: 1fr 1.4fr 1.4fr 110px 38px; gap: 7px; }
+.kitchen-setting-list button { border: 1px solid #efd5ce; border-radius: 9px; background: #fff4f1; color: #ba4a34; display: grid; place-items: center; cursor: pointer; }
+.settings-message { color: #4f825b; border-top: 1px solid var(--line); margin: 20px 0 0; padding-top: 14px; font-size: 10px; }
 .date-filter { display: flex; align-items: center; gap: 8px; background: white; border: 1px solid var(--line); border-radius: 999px; padding: 10px 14px; }
 .date-filter input { border: 0; outline: 0; background: transparent; }
 .invoice-detail { max-height: 88vh; overflow-y: auto; }
@@ -418,6 +456,10 @@ a { color: inherit; text-decoration: none; }
   .invoice-workspace { grid-template-columns: 1fr; }
   .invoice-panel { display: none; }
   .invoice-panel.open { display: block; position: fixed; z-index: 70; inset: 0; border: 0; border-radius: 0; overflow-y: auto; }
+  .report-grid { grid-template-columns: 1fr; }
+  .settings-layout { grid-template-columns: 1fr; }
+  .settings-tabs { display: flex; overflow-x: auto; }
+  .settings-tabs button { min-width: max-content; }
 }
 @media (max-width: 620px) {
   .landing-shell { padding-inline: 20px; }
@@ -460,4 +502,10 @@ a { color: inherit; text-decoration: none; }
   .invoice-overview { grid-template-columns: 1fr 1fr; }
   .invoice-overview article:last-child { grid-column: 1/-1; }
   .invoice-head-actions { align-items: stretch; flex-direction: column; }
+  .report-range { width: 100%; overflow-x: auto; }
+  .report-range button { flex: 1; white-space: nowrap; }
+  .settings-form-grid { grid-template-columns: 1fr; }
+  .settings-form-grid label.wide { grid-column: auto; }
+  .kitchen-setting-list > div { grid-template-columns: 1fr 1fr 38px; }
+  .kitchen-setting-list input:nth-child(3), .kitchen-setting-list select { grid-column: auto; }
 }

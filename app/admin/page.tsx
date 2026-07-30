@@ -21,7 +21,7 @@ const blank = { name: "", price: "590", category_id: "cat-signature", descriptio
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function AdminPage() {
-  const { staff, loading: authLoading, signOut } = useStaffAuth();
+  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin"]);
   const [items, setItems] = useState<MenuItem[]>(demoMenu);
   const [categories, setCategories] = useState<Category[]>(demoCategories);
   const [editing, setEditing] = useState<MenuItem | null>(null);

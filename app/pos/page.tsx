@@ -42,7 +42,7 @@ const money = (value: number) =>
 
 export default function PosPage() {
   const { locale } = useI18n();
-  const { staff, loading: authLoading, signOut } = useStaffAuth();
+  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "waiter", "cashier"]);
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [tables, setTables] = useState<TableRow[]>([]);
   const [orders, setOrders] = useState<PosOrder[]>([]);
