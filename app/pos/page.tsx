@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, List, LogOut, Menu,
+  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, List, LogOut, Menu,
   Minus, Plus, Printer, ReceiptText, Search, Settings, ShoppingCart, Sparkles,
-  TrendingUp, UserRound, UsersRound, Utensils, X,
+  Split, TrendingUp, UserRound, UsersRound, Utensils, X,
 } from "lucide-react";
 import Link from "next/link";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
@@ -60,6 +60,10 @@ export default function PosPage() {
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
   const [discount, setDiscount] = useState(0);
   const [cashGiven, setCashGiven] = useState("");
+  const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
+  const [targetTableId, setTargetTableId] = useState("");
+  const [splitItemId, setSplitItemId] = useState("");
+  const [splitQuantity, setSplitQuantity] = useState(1);
 
   const load = useCallback(async () => {
     const [tableResult, orderResult, categoryResult, menuResult] = await Promise.all([
@@ -171,6 +175,48 @@ export default function PosPage() {
     setSavingId(null);
   }
 
+  function openTableAction(action: "transfer" | "split") {
+    setMessage("");
+    setTargetTableId("");
+    setSplitItemId(selectedOrder?.order_items[0]?.id ?? "");
+    setSplitQuantity(1);
+    setTableAction(action);
+  }
+
+  async function transferTable() {
+    if (!selectedOrder || !targetTableId) return;
+    setSavingId("table-action");
+    const { error } = await supabase.rpc("transfer_order_to_table", {
+      p_order_id: selectedOrder.id,
+      p_target_table_id: targetTableId,
+    });
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setTableAction(null);
+      setSelectedTableId(targetTableId);
+      await load();
+    }
+    setSavingId(null);
+  }
+
+  async function splitItemToTable() {
+    if (!splitItemId || !targetTableId) return;
+    setSavingId("table-action");
+    const { error } = await supabase.rpc("split_order_item_to_table", {
+      p_order_item_id: splitItemId,
+      p_quantity: splitQuantity,
+      p_target_table_id: targetTableId,
+    });
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setTableAction(null);
+      await load();
+    }
+    setSavingId(null);
+  }
+
   function tableSummary(table: TableRow) {
     const order = orders.find(entry => entry.table_id === table.id);
     const quantity = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
@@ -267,11 +313,15 @@ export default function PosPage() {
         </section>
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
           <div className="pos-cart-head"><div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div><button onClick={() => setMobileCart(false)}>×</button></div>
+          {!!selectedOrder?.order_items.length && <div className="pos-table-actions">
+            <button onClick={() => openTableAction("split")}><Split size={14} />{tr("Tách món", "Artikel teilen")}</button>
+            <button onClick={() => openTableAction("transfer")}><ArrowRightLeft size={14} />{tr("Chuyển bàn", "Tisch wechseln")}</button>
+          </div>}
           <div className="pos-cart-lines">
             {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}
             {selectedOrder?.order_items.map(line => {
               const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
-              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
+              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú cho bếp…", "Notiz für die Küche…")} defaultValue={line.note ?? ""} onBlur={event => line.menu_item && event.target.value !== (line.note ?? "") && setQuantity(line.menu_item, line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
             })}
           </div>
           {message && <p className="pos-error">{message}</p>}
@@ -282,6 +332,15 @@ export default function PosPage() {
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
+      {tableAction && <div className="pos-checkout-backdrop" onClick={() => setTableAction(null)}>
+        <section className="pos-checkout-modal pos-table-action-modal" onClick={event => event.stopPropagation()}>
+          <header><div><p>TABLE ACTION · #{selectedOrder?.order_number}</p><h2>{tableAction === "transfer" ? tr("Chuyển bàn", "Tisch wechseln") : tr("Tách món", "Artikel teilen")}</h2></div><button onClick={() => setTableAction(null)}><X size={18} /></button></header>
+          {tableAction === "split" && <><label className="pos-checkout-field"><span>{tr("Món cần tách", "Artikel")}</span><select value={splitItemId} onChange={event => { setSplitItemId(event.target.value); setSplitQuantity(1); }}>{selectedOrder?.order_items.map(line => <option value={line.id} key={line.id}>{line.quantity} × {locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name}</option>)}</select></label><label className="pos-checkout-field"><span>{tr("Số lượng chuyển", "Menge")}</span><div><input type="number" min="1" max={selectedOrder?.order_items.find(line => line.id === splitItemId)?.quantity ?? 1} value={splitQuantity} onChange={event => setSplitQuantity(Math.max(1, Math.min(Number(event.target.value) || 1, selectedOrder?.order_items.find(line => line.id === splitItemId)?.quantity ?? 1)))} /><b>×</b></div></label></>}
+          <label className="pos-checkout-field"><span>{tr("Bàn đích", "Zieltisch")}</span><select value={targetTableId} onChange={event => setTargetTableId(event.target.value)}><option value="">{tr("Chọn bàn…", "Tisch wählen…")}</option>{tables.filter(table => table.id !== selectedTableId && table.status === "available").map(table => <option value={table.id} key={table.id}>{tr("Bàn", "Tisch")} {table.label || table.number} · {table.capacity}</option>)}</select></label>
+          {message && <p className="pos-error">{message}</p>}
+          <button className="pos-confirm-payment" disabled={!targetTableId || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr("Xác nhận tách món", "Teilung bestätigen")}<ArrowRightLeft size={18} /></button>
+        </section>
+      </div>}
       {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => setCheckoutOpen(false)}>
         <section className="pos-checkout-modal" onClick={event => event.stopPropagation()}>
           <header><div><p>CHECKOUT · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => setCheckoutOpen(false)}><X size={18} /></button></header>
