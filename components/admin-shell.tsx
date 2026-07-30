@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, Settings, ShoppingBag, Users, UtensilsCrossed } from "lucide-react";
+import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, Settings, ShieldCheck, ShoppingBag, Users, UtensilsCrossed } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
@@ -15,6 +15,7 @@ const links = [
   { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3 },
   { href: "/admin/staff", label: "Nhân viên", icon: Users },
+  { href: "/admin/audit", label: "Nhật ký hệ thống", icon: ShieldCheck },
   { href: "/admin/settings", label: "Cấu hình", icon: Settings },
 ];
 
@@ -26,6 +27,7 @@ export function AdminShell({ active, children }: { active: string; children: Rea
     "/admin/tables": ["admin"],
     "/admin/stats": ["admin"],
     "/admin/staff": ["admin"],
+    "/admin/audit": ["admin"],
     "/admin/settings": ["admin"],
   };
   const { staff, loading, signOut } = useStaffAuth(allowedByPath[active] ?? ["admin"]);

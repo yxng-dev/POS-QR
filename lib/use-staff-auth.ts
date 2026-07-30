@@ -9,6 +9,8 @@ export type StaffProfile = {
   id: string;
   name: string;
   role: StaffRole;
+  username?: string;
+  is_active?: boolean;
 };
 
 export function useStaffAuth(allowedRoles?: StaffRole[]) {
@@ -19,6 +21,25 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
 
   useEffect(() => {
     let active = true;
+    let timeoutMinutes = 480;
+    const activityKey = "humami:last-activity";
+    let lastPersisted = 0;
+
+    function recordActivity() {
+      const now = Date.now();
+      if (now - lastPersisted < 15_000) return;
+      lastPersisted = now;
+      window.localStorage.setItem(activityKey, String(now));
+    }
+
+    async function expireIdleSession() {
+      const lastActivity = Number(window.localStorage.getItem(activityKey) || Date.now());
+      if (Date.now() - lastActivity >= timeoutMinutes * 60_000) {
+        await supabase.auth.signOut();
+        window.localStorage.removeItem(activityKey);
+        router.replace("/login?reason=expired");
+      }
+    }
 
     async function verify() {
       const { data: { user } } = await supabase.auth.getUser();
@@ -27,13 +48,18 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
         return;
       }
 
-      const { data } = await supabase
+      let { data, error } = await supabase
         .from("staff")
-        .select("id,name,role")
+        .select("id,name,role,username,is_active")
         .eq("id", user.id)
         .maybeSingle();
+      if (error?.code === "42703") {
+        const fallback = await supabase.from("staff").select("id,name,role").eq("id", user.id).maybeSingle();
+        data = fallback.data as typeof data;
+        error = fallback.error;
+      }
 
-      if (!data) {
+      if (error || !data || data.is_active === false) {
         await supabase.auth.signOut();
         router.replace("/login?reason=permission");
         return;
@@ -46,17 +72,29 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
       }
 
       if (active) {
+        const { data: security } = await supabase.from("app_settings").select("value").eq("key", "security").maybeSingle();
+        const configured = Number((security?.value as { idle_timeout_minutes?: number } | null)?.idle_timeout_minutes);
+        if (Number.isFinite(configured) && configured >= 5) timeoutMinutes = configured;
+        if (!window.localStorage.getItem(activityKey)) recordActivity();
         setStaff(profile);
         setLoading(false);
       }
     }
 
+    const events = ["pointerdown", "keydown", "touchstart"] as const;
+    events.forEach(event => window.addEventListener(event, recordActivity, { passive: true }));
+    const interval = window.setInterval(expireIdleSession, 30_000);
     verify();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      events.forEach(event => window.removeEventListener(event, recordActivity));
+      window.clearInterval(interval);
+    };
   }, [router, allowedKey]);
 
   async function signOut() {
     await supabase.auth.signOut();
+    window.localStorage.removeItem("humami:last-activity");
     router.replace("/login");
   }
 

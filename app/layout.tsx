@@ -1,10 +1,6 @@
 import type { Metadata } from "next";
-import { Be_Vietnam_Pro, Cormorant_Garamond } from "next/font/google";
 import { I18nProvider } from "@/lib/i18n";
 import "./globals.css";
-
-const sans = Be_Vietnam_Pro({ variable: "--font-sans", subsets: ["vietnamese"], weight: ["400", "500", "600", "700"] });
-const serif = Cormorant_Garamond({ variable: "--font-serif", subsets: ["vietnamese"], weight: ["500", "600", "700"] });
 
 export const metadata: Metadata = {
   title: { default: "HUMAMI — Sushi Bar", template: "%s · HUMAMI" },
@@ -22,7 +18,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi">
-      <body className={`${sans.variable} ${serif.variable}`}><I18nProvider>{children}</I18nProvider></body>
+      <body><I18nProvider>{children}</I18nProvider></body>
     </html>
   );
 }

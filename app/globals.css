@@ -1,6 +1,15 @@
 @import "tailwindcss";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "@fontsource/cormorant-garamond/500.css";
+@import "@fontsource/cormorant-garamond/600.css";
+@import "@fontsource/cormorant-garamond/700.css";
 
 :root {
+  --font-sans: "Be Vietnam Pro";
+  --font-serif: "Cormorant Garamond";
   --ink: #1c1917;
   --paper: #faf7f2;
   --cream: #f2ede4;
@@ -11,8 +20,8 @@
 }
 
 * { box-sizing: border-box; }
-html { background: var(--paper); }
-body { margin: 0; color: var(--ink); background: var(--paper); font-family: var(--font-sans), sans-serif; }
+html { max-width: 100%; overflow-x: hidden !important; background: var(--paper); }
+body { max-width: 100%; margin: 0; overflow-x: hidden !important; color: var(--ink); background: var(--paper); font-family: var(--font-sans), sans-serif; }
 button, input, textarea, select { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 a { color: inherit; text-decoration: none; }
@@ -112,11 +121,11 @@ a { color: inherit; text-decoration: none; }
 .order-items li { font-size: 13px; padding: 7px 0; display: flex; justify-content: space-between; border-bottom: 1px dashed var(--line); }
 .order-note { color: var(--coral); font-size: 11px; margin-top: 4px; }
 
-.admin-layout { display: grid; grid-template-columns: 230px 1fr; min-height: calc(100vh - 76px); }
+.admin-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); min-width: 0; min-height: calc(100vh - 76px); }
 .sidebar { padding: 28px 18px; border-right: 1px solid var(--line); }
 .sidebar a { padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-radius: 12px; font-size: 13px; margin-bottom: 4px; color: #706a64; }
 .sidebar a.active { background: var(--ink); color: white; }
-.admin-content { padding: 36px 4vw; overflow: hidden; }
+.admin-content { min-width: 0; width: 100%; padding: 36px 4vw; overflow: hidden; }
 .table-shell { border: 1px solid var(--line); border-radius: 18px; background: white; overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; min-width: 720px; }
 .data-table th { text-align: left; color: #8a837d; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; padding: 14px 18px; background: #f7f3ed; }
@@ -455,6 +464,8 @@ a { color: inherit; text-decoration: none; }
 .table-status.occupied { color: #e15d40; }
 .table-status.paying { color: #b47c2f; }
 .table-status.cleaning { color: #6e79a7; }
+.audit-tools { justify-content: flex-end; margin: 20px 0; }
+.audit-json { max-width: 420px; max-height: 260px; overflow: auto; padding: 10px; border-radius: 8px; background: #24211e; color: #f8eee6; font-size: 9px; white-space: pre-wrap; }
 
 @media (max-width: 900px) {
   .portal-grid, .food-grid, .admin-card-grid, .table-card-grid { grid-template-columns: 1fr 1fr; }

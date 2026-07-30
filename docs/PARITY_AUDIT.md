@@ -8,11 +8,12 @@ Ngày audit code/data: 2026-07-30. Source đối chiếu: `D:\WEBAPP\POS-EXTRA-C
 | POS bàn và order bền vững | `/pos`, bảng/session/order trong Supabase | Đạt code/build |
 | Tách/chuyển bàn | RPC migration 004–005, UI order admin | Đạt code/build |
 | KDS realtime từng món | migration 006, `/kitchen` | Đạt code/build |
-| Checkout và snapshot invoice | migration 007, `/pos`, lịch sử chi tiết | Đạt code/build |
+| Checkout, snapshot và PDF invoice | migration 007, `/pos`, lịch sử chi tiết, API PDF song ngữ | Đạt code/build |
 | Menu cũ | 244 source / 244 imported, 0 thiếu, 0 lệch | Đạt data audit |
 | Menu CRUD Việt/Đức | `/admin`, storage `menu-images` | Đạt code/build |
 | Bàn/QR/trạng thái vận hành | `/admin/tables` | Đạt code/build |
-| Role database | migration 008 và guards | Đạt schema/build |
+| Role database | migration 008, migration 011 và guards | Migration 011 chờ áp dụng |
+| Khóa user, đổi mật khẩu và audit log | API admin, migration 011, `/admin/audit` | Đạt code/build; chờ migration 011 |
 | Báo cáo/cài đặt | migration 009, stats/settings | Đạt code/build |
 | Print queue/retry | migration 010, `bridge/main.mjs` | Đạt code; chờ máy thật |
 | Gửi Zalo | server API, không lộ token client | Chờ token/chat ID |

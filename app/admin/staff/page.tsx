@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2, UserRound } from "lucide-react";
+import { KeyRound, Lock, Pencil, Plus, Trash2, Unlock, UserRound } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import type { StaffProfile } from "@/lib/use-staff-auth";
 
 const roles: StaffProfile["role"][] = ["admin", "kitchen", "waiter", "cashier"];
-type StaffRow = StaffProfile & { username?: string };
+type StaffRow = StaffProfile & { username: string; is_active: boolean };
 
 export default function StaffPage() {
   const [staff, setStaff] = useState<StaffRow[]>([]);
@@ -16,7 +16,7 @@ export default function StaffPage() {
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from("staff").select("id,name,role").order("name");
+    const { data, error } = await supabase.from("staff").select("id,name,role,username,is_active").order("name");
     if (error) setMessage(error.message); else setStaff((data ?? []) as StaffRow[]);
   }, []);
   useEffect(() => { queueMicrotask(load); }, [load]);
@@ -41,9 +41,34 @@ export default function StaffPage() {
   }
 
   async function updateRole(profile: StaffProfile, role: StaffProfile["role"]) {
-    const { error } = await supabase.from("staff").update({ role }).eq("id", profile.id);
-    setMessage(error?.message ?? "Đã cập nhật quyền.");
-    await load();
+    const response = await request("/api/admin/staff", "PATCH", { id: profile.id, role });
+    const payload = await response.json();
+    setMessage(response.ok ? "Đã cập nhật quyền." : payload.error);
+    if (response.ok) await load();
+  }
+
+  async function toggleLock(profile: StaffRow) {
+    const response = await request("/api/admin/staff", "PATCH", { id: profile.id, is_active: !profile.is_active });
+    const payload = await response.json();
+    setMessage(response.ok ? (profile.is_active ? "Đã khóa tài khoản." : "Đã mở tài khoản.") : payload.error);
+    if (response.ok) await load();
+  }
+
+  async function resetPassword(profile: StaffRow) {
+    const password = window.prompt(`Mật khẩu mới cho ${profile.username} (ít nhất 8 ký tự):`);
+    if (!password) return;
+    const response = await request("/api/admin/staff", "PATCH", { id: profile.id, password });
+    const payload = await response.json();
+    setMessage(response.ok ? "Đã đổi mật khẩu." : payload.error);
+  }
+
+  async function rename(profile: StaffRow) {
+    const name = window.prompt(`Tên hiển thị mới cho ${profile.username}:`, profile.name)?.trim();
+    if (!name || name === profile.name) return;
+    const response = await request("/api/admin/staff", "PATCH", { id: profile.id, name });
+    const payload = await response.json();
+    setMessage(response.ok ? "Đã đổi tên nhân viên." : payload.error);
+    if (response.ok) await load();
   }
 
   async function remove(profile: StaffProfile) {
@@ -57,6 +82,6 @@ export default function StaffPage() {
   return <AdminShell active="/admin/staff">
     <div className="admin-head"><div><p className="section-kicker">Staff & roles</p><h1 className="page-title">Nhân viên.</h1><p className="muted">{staff.length} tài khoản đang hoạt động</p></div></div>
     <section className="management-card invite-form"><h2>Tạo tài khoản nhân viên</h2><p className="muted">Dùng username nội bộ, không cần Gmail.</p><div className="form-grid"><label className="form-group">Họ tên<input className="form-input" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label><label className="form-group">Username<input className="form-input" autoComplete="off" value={form.username} onChange={event => setForm({ ...form, username: event.target.value.toLowerCase() })} /></label><label className="form-group">Mật khẩu<input className="form-input" type="password" minLength={8} autoComplete="new-password" value={form.password} onChange={event => setForm({ ...form, password: event.target.value })} /></label><label className="form-group">Vai trò<select className="form-input" value={form.role} onChange={event => setForm({ ...form, role: event.target.value as StaffProfile["role"] })}>{roles.map(role => <option value={role} key={role}>{role}</option>)}</select></label><button className="primary-btn invite-button" disabled={saving} onClick={createStaff}><Plus size={15} />{saving ? "…" : "Tạo tài khoản"}</button></div>{message && <p className="order-note">{message}</p>}</section>
-    <div className="table-shell staff-table"><table className="data-table"><thead><tr><th>Nhân viên</th><th>Vai trò</th><th /></tr></thead><tbody>{staff.map(profile => <tr key={profile.id}><td><div className="item-cell"><div className="staff-avatar"><UserRound size={17} /></div><strong>{profile.name}</strong></div></td><td><select className="form-input" value={profile.role} onChange={event => updateRole(profile, event.target.value as StaffProfile["role"])}>{roles.map(role => <option value={role} key={role}>{role}</option>)}</select></td><td><button className="icon-btn danger" onClick={() => remove(profile)}><Trash2 size={14} /></button></td></tr>)}</tbody></table></div>
+    <div className="table-shell staff-table"><table className="data-table"><thead><tr><th>Nhân viên</th><th>Username</th><th>Vai trò</th><th>Trạng thái</th><th /></tr></thead><tbody>{staff.map(profile => <tr key={profile.id}><td><div className="item-cell"><div className="staff-avatar"><UserRound size={17} /></div><strong>{profile.name}</strong></div></td><td><code>{profile.username}</code></td><td><select className="form-input" value={profile.role} onChange={event => updateRole(profile, event.target.value as StaffProfile["role"])}>{roles.map(role => <option value={role} key={role}>{role}</option>)}</select></td><td><span className={`availability ${!profile.is_active ? "unavailable" : ""}`}>{profile.is_active ? "Hoạt động" : "Đã khóa"}</span></td><td><div className="nav-actions"><button className="icon-btn" title="Đổi tên" onClick={() => rename(profile)}><Pencil size={14} /></button><button className="icon-btn" title="Đổi mật khẩu" onClick={() => resetPassword(profile)}><KeyRound size={14} /></button><button className="icon-btn" title={profile.is_active ? "Khóa" : "Mở khóa"} onClick={() => toggleLock(profile)}>{profile.is_active ? <Lock size={14} /> : <Unlock size={14} />}</button><button className="icon-btn danger" title="Xóa" onClick={() => remove(profile)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
   </AdminShell>;
 }
