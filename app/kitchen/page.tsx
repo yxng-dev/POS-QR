@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, ChefHat, Clock3, RefreshCw } from "lucide-react";
+import { ArrowRight, ChefHat, Clock3, LogOut, RefreshCw } from "lucide-react";
 import { demoOrders } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { Order, OrderStatus } from "@/lib/types";
+import { LanguageSwitcher } from "@/lib/i18n";
+import { useStaffAuth } from "@/lib/use-staff-auth";
 
 const columns: Array<{ status: OrderStatus; title: string; action: string; next: OrderStatus }> = [
   { status: "pending", title: "Chờ xác nhận", action: "Bắt đầu chế biến", next: "cooking" },
@@ -14,8 +16,9 @@ const columns: Array<{ status: OrderStatus; title: string; action: string; next:
 ];
 
 export default function KitchenPage() {
+  const { loading: authLoading, signOut } = useStaffAuth();
   const [orders, setOrders] = useState<Order[]>(demoOrders);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(0);
 
   const loadOrders = useCallback(async () => {
     if (!isSupabaseConfigured) return;
@@ -24,7 +27,7 @@ export default function KitchenPage() {
   }, []);
 
   useEffect(() => {
-    loadOrders();
+    queueMicrotask(loadOrders);
     const timer = setInterval(() => setNow(Date.now()), 30000);
     const channel = isSupabaseConfigured
       ? supabase.channel("kitchen-orders").on("postgres_changes", { event: "*", schema: "public", table: "orders" }, loadOrders).on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, loadOrders).subscribe()
@@ -39,9 +42,11 @@ export default function KitchenPage() {
     }
   }
 
+  if (authLoading) return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
+
   return (
     <main className="app-shell">
-      <nav className="app-nav"><Link className="brand" href="/">MỘC<span>●</span></Link><div className="nav-actions"><span className="status-pill"><ChefHat size={14} /> Khu vực bếp</span><button className="icon-btn" onClick={loadOrders}><RefreshCw size={17} /></button></div></nav>
+      <nav className="app-nav"><Link className="brand" href="/">HUMAMI<span>●</span></Link><div className="nav-actions"><LanguageSwitcher /><span className="status-pill"><ChefHat size={14} /> Sushi bar</span><button className="icon-btn" onClick={loadOrders}><RefreshCw size={17} /></button><button className="icon-btn" onClick={signOut} aria-label="Đăng xuất"><LogOut size={17} /></button></div></nav>
       <section className="page-wrap">
         <div className="kds-head">
           <div><p className="section-kicker">Kitchen display</p><h1 className="page-title">Nhịp bếp hôm nay.</h1></div>

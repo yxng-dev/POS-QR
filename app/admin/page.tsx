@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, ImageUp, LayoutGrid, LogIn, Pencil, Plus, ReceiptText, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, ImageUp, LayoutGrid, LogOut, Pencil, Plus, ReceiptText, Trash2, UtensilsCrossed, X } from "lucide-react";
 import { z } from "zod";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { Category, MenuItem } from "@/lib/types";
+import { LanguageSwitcher } from "@/lib/i18n";
+import { useStaffAuth } from "@/lib/use-staff-auth";
 
 const schema = z.object({
   name: z.string().trim().min(2, "Tên món cần ít nhất 2 ký tự"),
@@ -19,6 +21,7 @@ const blank = { name: "", price: "59000", category_id: "cat-signature", descript
 const money = (value: number) => new Intl.NumberFormat("vi-VN").format(value) + "đ";
 
 export default function AdminPage() {
+  const { staff, loading: authLoading, signOut } = useStaffAuth();
   const [items, setItems] = useState<MenuItem[]>(demoMenu);
   const [categories, setCategories] = useState<Category[]>(demoCategories);
   const [editing, setEditing] = useState<MenuItem | null>(null);
@@ -80,9 +83,11 @@ export default function AdminPage() {
     setUploading(false);
   }
 
+  if (authLoading) return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
+
   return (
     <main className="app-shell">
-      <nav className="app-nav"><Link className="brand" href="/">MỘC<span>●</span></Link><div className="nav-actions"><Link className="secondary-btn" href="/login"><LogIn size={14} /> Đăng nhập</Link><span className="status-pill">Quản trị viên</span></div></nav>
+      <nav className="app-nav"><Link className="brand" href="/">HUMAMI<span>●</span></Link><div className="nav-actions"><LanguageSwitcher /><span className="status-pill">{staff?.name} · {staff?.role}</span><button className="secondary-btn" onClick={signOut}><LogOut size={14} /> Đăng xuất</button></div></nav>
       <div className="admin-layout">
         <aside className="sidebar">
           <Link className="active" href="/admin"><UtensilsCrossed size={16} /> Thực đơn</Link>

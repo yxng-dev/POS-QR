@@ -6,12 +6,14 @@ import { Check, Minus, Plus, ShoppingBag, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { Category, MenuItem } from "@/lib/types";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
 const money = (value: number) => new Intl.NumberFormat("vi-VN").format(value) + "đ";
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
   const { tableToken } = use(params);
+  const { locale } = useI18n();
   const [categories, setCategories] = useState<Category[]>(demoCategories);
   const [menu, setMenu] = useState<MenuItem[]>(demoMenu);
   const [active, setActive] = useState("all");
@@ -93,8 +95,9 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   return (
     <main className="app-shell">
       <nav className="app-nav">
-        <Link className="brand" href="/">MỘC<span>●</span></Link>
+        <Link className="brand" href="/">HUMAMI<span>●</span></Link>
         <div className="nav-actions">
+          <LanguageSwitcher />
           <span className="status-pill">Bàn {tableNumber}</span>
           <button className="icon-btn" onClick={() => setDrawer(true)} aria-label="Mở giỏ hàng">
             <ShoppingBag size={18} /><span className="badge">{quantity}</span>
@@ -102,39 +105,39 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       </nav>
       <section className="page-wrap">
-        <p className="section-kicker">Xin chào, bàn {tableNumber}</p>
-        <h1 className="page-title">Hôm nay bạn<br />muốn dùng gì?</h1>
+        <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
+        <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
         <div className="tabs">
-          <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}>Tất cả</button>
-          {categories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{category.name}</button>)}
+          <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}>{locale === "vi" ? "Tất cả" : "Alle"}</button>
+          {categories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{locale === "de" ? category.name_de ?? category.name : category.name}</button>)}
         </div>
         <div className="food-grid">
           {visible.map((item) => (
             <article className="food-card" key={item.id}>
               <div className="food-image" style={{ backgroundImage: `url("${item.image_url}")` }} />
               <div className="food-body">
-                <div><h3>{item.name}</h3><p>{item.description}</p><span className="price">{money(item.price)}</span></div>
+                <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p><span className="price">{money(item.price)}</span></div>
                 <button className="round-btn" onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>
               </div>
             </article>
           ))}
         </div>
       </section>
-      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span>{quantity} món</span><strong>{money(total)}</strong><span>Xem giỏ →</span></button>}
+      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span>{quantity} {locale === "vi" ? "món" : "Artikel"}</span><strong>{money(total)}</strong><span>{locale === "vi" ? "Xem giỏ" : "Warenkorb"} →</span></button>}
       {drawer && (
         <div className="cart-panel" onClick={() => setDrawer(false)}>
           <aside className="cart-drawer" onClick={(event) => event.stopPropagation()}>
-            <div className="drawer-head"><h2>Giỏ món</h2><button className="icon-btn" onClick={() => setDrawer(false)}><X size={18} /></button></div>
-            {cart.length === 0 ? <div className="empty-state">Giỏ hàng đang trống.</div> : cart.map((line) => (
+            <div className="drawer-head"><h2>{locale === "vi" ? "Giỏ món" : "Warenkorb"}</h2><button className="icon-btn" onClick={() => setDrawer(false)}><X size={18} /></button></div>
+            {cart.length === 0 ? <div className="empty-state">{locale === "vi" ? "Giỏ hàng đang trống." : "Ihr Warenkorb ist leer."}</div> : cart.map((line) => (
               <div className="cart-row" key={line.item.id}>
                 <div>
                   <h3>{line.item.name}</h3><span className="price">{money(line.item.price * line.quantity)}</span>
-                  <input className="note-input" placeholder="Ghi chú cho bếp…" value={line.note} onChange={(e) => setCart((current) => current.map((x) => x.item.id === line.item.id ? { ...x, note: e.target.value } : x))} />
+                  <input className="note-input" placeholder={locale === "vi" ? "Ghi chú cho bếp…" : "Hinweis für die Küche…"} value={line.note} onChange={(e) => setCart((current) => current.map((x) => x.item.id === line.item.id ? { ...x, note: e.target.value } : x))} />
                 </div>
                 <div className="qty-control"><button onClick={() => update(line.item.id, -1)}><Minus size={13} /></button><strong>{line.quantity}</strong><button onClick={() => update(line.item.id, 1)}><Plus size={13} /></button></div>
               </div>
             ))}
-            {cart.length > 0 && <><div className="checkout-summary"><span>Tạm tính</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting} onClick={submitOrder}><Check size={17} />{submitting ? "Đang gửi…" : "Gửi đơn đến bếp"}</button></>}
+            {cart.length > 0 && <><div className="checkout-summary"><span>{locale === "vi" ? "Tạm tính" : "Zwischensumme"}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : (locale === "vi" ? "Gửi đơn đến bếp" : "Bestellung senden")}</button></>}
           </aside>
         </div>
       )}

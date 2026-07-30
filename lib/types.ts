@@ -2,13 +2,15 @@ export type MenuItem = {
   id: string;
   category_id: string;
   name: string;
+  name_de?: string | null;
   price: number;
   description: string | null;
+  description_de?: string | null;
   image_url: string | null;
   is_available: boolean;
 };
 
-export type Category = { id: string; name: string; sort_order: number };
+export type Category = { id: string; name: string; name_de?: string | null; sort_order: number };
 export type OrderStatus = "pending" | "confirmed" | "cooking" | "ready" | "served" | "paid" | "cancelled";
 
 export type Order = {
