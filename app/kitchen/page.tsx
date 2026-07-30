@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, ChefHat, Clock3, Flame, LogOut, RefreshCw, Star } from "lucide-react";
+import { ArrowRight, ChefHat, Clock3, Flame, Star } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { OrderStatus } from "@/lib/types";
-import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
 import { useStaffAuth } from "@/lib/use-staff-auth";
+import { AdminShell } from "@/components/admin-shell";
 
 type KitchenItem = {
   id: string;
@@ -42,7 +42,7 @@ const columns: Array<{ status: OrderStatus; vi: string; de: string; actionVi: st
 
 export default function KitchenPage() {
   const { locale } = useI18n();
-  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "kitchen"]);
+  const { loading: authLoading } = useStaffAuth(["admin", "kitchen"]);
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [station, setStation] = useState("ALL");
@@ -105,14 +105,10 @@ export default function KitchenPage() {
 
   const allItems = visibleOrders.flatMap(order => order.order_items);
   return (
-    <main className="kds-shell">
-      <nav className="kds-nav">
-        <Link className="kds-brand" href="/kitchen">HUMAMI<span>KDS</span></Link>
-        <div className="kds-live"><i /> LIVE · {new Date(now).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit" })}</div>
-        <div className="kds-nav-actions"><LanguageSwitcher /><span><ChefHat size={14} /> {staff?.name}</span><button onClick={loadOrders}><RefreshCw size={17} /></button><button onClick={signOut}><LogOut size={17} /></button></div>
-      </nav>
+    <AdminShell active="/kitchen">
+    <main className="kds-shell pos-module-kds">
       <header className="kds-toolbar">
-        <div><p>Kitchen display</p><h1>{tr("Nhịp bếp hôm nay", "Küchenübersicht")}</h1></div>
+        <div><p><i className="kds-live-dot" /> LIVE · {new Date(now).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit" })}</p><h1>{tr("Nhịp bếp hôm nay", "Küchenübersicht")}</h1></div>
         <div className="kds-stats"><span><b>{allItems.length}</b>{tr("Món đang mở", "Offene Gerichte")}</span><span><b>{allItems.filter(item => item.status === "pending").length}</b>{tr("Chờ làm", "Wartend")}</span><span><b>{allItems.filter(item => item.status === "ready").length}</b>{tr("Sẵn sàng", "Bereit")}</span></div>
       </header>
       <div className="kds-stations">
@@ -147,5 +143,6 @@ export default function KitchenPage() {
         })}
       </section>
     </main>
+    </AdminShell>
   );
 }
