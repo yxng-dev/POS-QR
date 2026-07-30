@@ -1,46 +1,110 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Eye, Search, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Banknote, CalendarDays, CreditCard, ReceiptText, Search, UserRound, X } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
+import { useI18n } from "@/lib/i18n";
 
+type InvoiceItem = {
+  id: string;
+  item_name: string;
+  item_name_de: string | null;
+  quantity: number;
+  unit_price: number;
+  note: string | null;
+  line_total: number;
+};
 type Invoice = {
   id: string;
-  amount: number;
-  method: "cash" | "card" | "bank_transfer";
+  invoice_number: number;
+  subtotal: number;
+  discount_percent: number;
+  discount_amount: number;
+  total: number;
+  payment_method: "cash" | "card" | "bank_transfer";
+  cash_given: number;
+  change_due: number;
   paid_at: string;
-  order?: {
-    id: string;
-    created_at: string;
-    table?: { number: string } | null;
-    order_items?: Array<{ id: string; quantity: number; unit_price: number; note: string | null; menu_item?: { name: string } | null }>;
-  } | null;
+  table: { number: string; label: string | null } | null;
+  creator: { name: string } | null;
+  invoice_items: InvoiceItem[];
 };
 
-const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+const money = (value: number) =>
+  new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function HistoryPage() {
+  const { locale } = useI18n();
+  const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [query, setQuery] = useState("");
+  const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
     const start = new Date(`${date}T00:00:00`);
     const end = new Date(`${date}T23:59:59.999`);
-    const { data, error } = await supabase.from("payments")
-      .select("*, order:orders(id,created_at,table:restaurant_tables(number),order_items(id,quantity,unit_price,note,menu_item:menu_items(name)))")
+    const { data, error } = await supabase.from("invoices")
+      .select("*,table:restaurant_tables(number,label),creator:staff!invoices_created_by_fkey(name),invoice_items(*)")
       .gte("paid_at", start.toISOString()).lte("paid_at", end.toISOString())
       .order("paid_at", { ascending: false });
-    if (!error) setInvoices((data ?? []) as unknown as Invoice[]);
+    if (error) setMessage(error.message);
+    else {
+      setMessage("");
+      setInvoices((data ?? []) as unknown as Invoice[]);
+    }
   }, [date]);
 
   useEffect(() => { queueMicrotask(load); }, [load]);
 
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return invoices;
+    return invoices.filter(invoice =>
+      String(invoice.invoice_number).includes(normalized) ||
+      String(invoice.table?.label || invoice.table?.number || "").toLowerCase().includes(normalized),
+    );
+  }, [invoices, query]);
+  const revenue = filtered.reduce((sum, invoice) => sum + invoice.total, 0);
+
   return <AdminShell active="/admin/history">
-    <div className="admin-head"><div><p className="section-kicker">Invoice history</p><h1 className="page-title">Lịch sử hóa đơn.</h1><p className="muted">{invoices.length} giao dịch</p></div><label className="date-filter"><Search size={15} /><input type="date" value={date} onChange={event => setDate(event.target.value)} /></label></div>
-    <div className="table-shell"><table className="data-table"><thead><tr><th>Mã hóa đơn</th><th>Thời gian</th><th>Bàn</th><th>Thanh toán</th><th>Tổng</th><th /></tr></thead><tbody>{invoices.map(invoice => <tr key={invoice.id}><td><strong>#{invoice.id.slice(0, 8).toUpperCase()}</strong></td><td>{new Date(invoice.paid_at).toLocaleString("de-DE")}</td><td>Bàn {invoice.order?.table?.number ?? "—"}</td><td>{invoice.method}</td><td><strong>{money(invoice.amount)}</strong></td><td><button className="icon-btn" onClick={() => setSelected(invoice)}><Eye size={15} /></button></td></tr>)}</tbody></table></div>
-    {!invoices.length && <div className="empty-state">Chưa có hóa đơn trong ngày này.</div>}
-    {selected && <div className="modal-backdrop" onClick={() => setSelected(null)}><article className="modal invoice-detail" onClick={event => event.stopPropagation()}><div className="drawer-head"><div><p className="section-kicker">Invoice #{selected.id.slice(0, 8)}</p><h2>Bàn {selected.order?.table?.number}</h2></div><button className="icon-btn" onClick={() => setSelected(null)}><X size={17} /></button></div><div className="invoice-meta"><span>{new Date(selected.paid_at).toLocaleString("de-DE")}</span><span>{selected.method}</span></div><ul className="order-items">{selected.order?.order_items?.map(item => <li key={item.id}><span>{item.quantity} × {item.menu_item?.name}{item.note && <small>{item.note}</small>}</span><strong>{money(item.quantity * item.unit_price)}</strong></li>)}</ul><div className="checkout-summary"><span>Tổng thanh toán</span><strong>{money(selected.amount)}</strong></div></article></div>}
+    <div className="invoice-page-head">
+      <div><p className="section-kicker">Invoice history</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
+      <div className="invoice-head-actions">
+        <label className="invoice-search"><Search size={15} /><input placeholder={tr("Mã hóa đơn hoặc bàn", "Rechnung oder Tisch")} value={query} onChange={event => setQuery(event.target.value)} /></label>
+        <label className="date-filter"><CalendarDays size={15} /><input type="date" value={date} onChange={event => { setDate(event.target.value); setSelected(null); }} /></label>
+      </div>
+    </div>
+    <div className="invoice-overview">
+      <article><ReceiptText size={18} /><span>{tr("Tổng hóa đơn", "Rechnungen")}</span><strong>{filtered.length}</strong></article>
+      <article><Banknote size={18} /><span>{tr("Doanh thu", "Umsatz")}</span><strong>{money(revenue)}</strong></article>
+      <article><CreditCard size={18} /><span>{tr("Thanh toán thẻ", "Kartenzahlung")}</span><strong>{filtered.filter(invoice => invoice.payment_method === "card").length}</strong></article>
+    </div>
+    {message && <p className="order-note">{message}</p>}
+    <section className="invoice-workspace">
+      <div className="invoice-list">
+        {filtered.map(invoice => <button className={selected?.id === invoice.id ? "active" : ""} key={invoice.id} onClick={() => setSelected(invoice)}>
+          <span className="invoice-list-icon"><ReceiptText size={18} /></span>
+          <span><b>{tr("Bàn", "Tisch")} {invoice.table?.label || invoice.table?.number || "—"} <small>#HD-{invoice.invoice_number}</small></b><i>{new Date(invoice.paid_at).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit" })} · {invoice.creator?.name || "—"}</i></span>
+          <strong>{money(invoice.total)}</strong>
+        </button>)}
+        {!filtered.length && <div className="empty-state">{tr("Không có hóa đơn trong ngày này.", "Keine Rechnungen an diesem Tag.")}</div>}
+      </div>
+      <div className={`invoice-panel ${selected ? "open" : ""}`}>
+        {selected ? <>
+          <header><div><p>RECHNUNG · #HD-{selected.invoice_number}</p><h2>{tr("Bàn", "Tisch")} {selected.table?.label || selected.table?.number}</h2></div><button onClick={() => setSelected(null)}><X size={18} /></button></header>
+          <div className="invoice-hero-meta"><span>{new Date(selected.paid_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN")}</span><span><UserRound size={13} /> {selected.creator?.name || "—"}</span><span>{selected.payment_method === "cash" ? <Banknote size={13} /> : <CreditCard size={13} />} {selected.payment_method}</span></div>
+          <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{money(item.unit_price)}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
+          <div className="invoice-calculation">
+            <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(selected.subtotal)}</b></span>
+            <span>{tr("Giảm giá", "Rabatt")} ({selected.discount_percent}%)<b>− {money(selected.discount_amount)}</b></span>
+            <strong>{tr("Tổng thanh toán", "Gesamt")}<b>{money(selected.total)}</b></strong>
+            {selected.payment_method === "cash" && <><span>{tr("Tiền khách đưa", "Gegeben")}<b>{money(selected.cash_given)}</b></span><span>{tr("Tiền thừa", "Rückgeld")}<b>{money(selected.change_due)}</b></span></>}
+          </div>
+        </> : <div className="invoice-placeholder"><ReceiptText size={36} /><p>{tr("Chọn một hóa đơn để xem chi tiết", "Rechnung für Details auswählen")}</p></div>}
+      </div>
+    </section>
   </AdminShell>;
 }

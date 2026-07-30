@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, CircleDollarSign, Grid2X2, LogOut, Minus, Plus,
-  Search, ShoppingCart, Sparkles, UsersRound, Utensils,
+  ArrowLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut, Minus, Plus,
+  Search, ShoppingCart, Sparkles, UsersRound, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -54,6 +54,10 @@ export default function PosPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [mobileCart, setMobileCart] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+  const [discount, setDiscount] = useState(0);
+  const [cashGiven, setCashGiven] = useState("");
 
   const load = useCallback(async () => {
     const [tableResult, orderResult, categoryResult, menuResult] = await Promise.all([
@@ -98,6 +102,8 @@ export default function PosPage() {
   const total = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const totalQty = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
   const draftQty = (selectedOrder?.order_items ?? []).filter(item => item.status === "confirmed").reduce((sum, item) => sum + item.quantity, 0);
+  const payableTotal = Math.max(0, total - Math.round(total * discount / 100));
+  const cashGivenCents = Math.max(0, Math.round(Number(cashGiven || 0) * 100));
 
   async function ensureOrder() {
     if (!selectedTableId) return null;
@@ -137,6 +143,29 @@ export default function PosPage() {
     if (error) setMessage(error.message);
     else setMessage(tr("Đã gửi món mới tới bếp.", "Neue Gerichte wurden an die Küche gesendet."));
     await load();
+    setSavingId(null);
+  }
+
+  async function checkout() {
+    if (!selectedOrder) return;
+    setSavingId("checkout");
+    setMessage("");
+    const { data, error } = await supabase.rpc("checkout_order", {
+      p_order_id: selectedOrder.id,
+      p_payment_method: paymentMethod,
+      p_discount_percent: discount,
+      p_cash_given: paymentMethod === "cash" ? cashGivenCents : 0,
+    });
+    if (error) {
+      setMessage(error.message);
+      setSavingId(null);
+      return;
+    }
+    setCheckoutOpen(false);
+    setMobileCart(false);
+    await load();
+    window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
+    setSelectedTableId(null);
     setSavingId(null);
   }
 
@@ -228,10 +257,31 @@ export default function PosPage() {
           </div>
           {message && <p className="pos-error">{message}</p>}
           <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
-          <button className="pos-pay-button" disabled={!draftQty || savingId === "submit"} onClick={submitKitchen}><CircleDollarSign size={18} />{draftQty ? tr(`Gửi ${draftQty} món tới bếp`, `${draftQty} Gerichte senden`) : tr("Đã gửi bếp", "An Küche gesendet")}<span>{money(total)}</span></button>
+          {draftQty
+            ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới bếp`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
+            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
+      {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => setCheckoutOpen(false)}>
+        <section className="pos-checkout-modal" onClick={event => event.stopPropagation()}>
+          <header><div><p>CHECKOUT · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => setCheckoutOpen(false)}><X size={18} /></button></header>
+          <div className="pos-payment-methods">
+            <button className={paymentMethod === "cash" ? "active" : ""} onClick={() => setPaymentMethod("cash")}><Banknote size={21} /><span>{tr("Tiền mặt", "Bar")}</span></button>
+            <button className={paymentMethod === "card" ? "active" : ""} onClick={() => setPaymentMethod("card")}><CreditCard size={21} /><span>{tr("Thẻ", "Karte")}</span></button>
+          </div>
+          <label className="pos-checkout-field"><span>{tr("Giảm giá hóa đơn", "Rechnungsrabatt")}</span><div><input type="number" min="0" max="100" value={discount} onChange={event => setDiscount(Math.min(100, Math.max(0, Number(event.target.value))))} /><b>%</b></div></label>
+          {paymentMethod === "cash" && <label className="pos-checkout-field"><span>{tr("Tiền khách đưa", "Gegebener Betrag")}</span><div><input type="number" min="0" step="0.01" placeholder={(payableTotal / 100).toFixed(2)} value={cashGiven} onChange={event => setCashGiven(event.target.value)} /><b>EUR</b></div></label>}
+          <div className="pos-checkout-totals">
+            <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(total)}</b></span>
+            <span>{tr("Giảm giá", "Rabatt")}<b>− {money(total - payableTotal)}</b></span>
+            <strong>{tr("Tổng phải trả", "Zu zahlen")}<b>{money(payableTotal)}</b></strong>
+            {paymentMethod === "cash" && cashGivenCents >= payableTotal && <span>{tr("Tiền thừa", "Rückgeld")}<b>{money(cashGivenCents - payableTotal)}</b></span>}
+          </div>
+          {message && <p className="pos-error">{message}</p>}
+          <button className="pos-confirm-payment" disabled={savingId === "checkout" || (paymentMethod === "cash" && cashGivenCents < payableTotal)} onClick={checkout}>{savingId === "checkout" ? "…" : tr("Xác nhận thanh toán", "Zahlung bestätigen")}<strong>{money(payableTotal)}</strong></button>
+        </section>
+      </div>}
     </main>
   );
 }
