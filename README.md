@@ -1,27 +1,57 @@
-# MỘC QR Order
+# Humami POS
 
-MVP gọi món tại bàn bằng QR, gồm giao diện khách, Kitchen Display (KDS) và trang quản trị.
+POS cho sushi bar Humami, hỗ trợ tiếng Việt/Đức, chạy trên Next.js, Supabase và Vercel.
+
+## Luồng chính
+
+- `/login`: đăng nhập bằng username nội bộ (ví dụ `admin`), tự chuyển tới màn hình theo role.
+- `/pos`: sơ đồ bàn, gọi món, ghi chú, chuyển/tách bàn và thanh toán.
+- `/kitchen`: KDS realtime theo bếp/bar và trạng thái từng món.
+- `/admin/history`: lịch sử và snapshot hóa đơn, in lại, gửi Zalo.
+- `/admin`: menu; `/admin/tables`: bàn; `/admin/staff`: nhân viên.
+- `/admin/stats`: báo cáo; `/admin/settings`: quán, bill, bếp và máy in.
 
 ## Chạy local
 
-1. Sao chép `.env.example` thành `.env.local` và điền URL/publishable key của Supabase.
-2. Chạy migration `supabase/migrations/202607300001_initial_schema.sql`, sau đó chạy `supabase/seed.sql` trong Supabase SQL Editor.
-3. Bật **Allow anonymous sign-ins** trong Supabase Auth để khách có phiên riêng mà không cần nhập thông tin đăng nhập.
-4. Tạo user nhân viên trong Supabase Auth và thêm cùng `id` vào bảng `staff`.
-5. Chạy:
-
-```bash
+```powershell
 npm install
 npm run dev
 ```
 
-## Routes
+Sao chép `.env.example` thành `.env.local`. Không commit `.env.local`. Chạy migration theo đúng thứ tự tên file trong `supabase/migrations`.
 
-- `/order/[tableToken]` — menu và giỏ hàng của khách
-- `/kitchen` — màn hình bếp realtime
-- `/admin` — quản lý món và upload ảnh
-- `/login` — đăng nhập nhân viên
+## Kiểm tra
 
-## Bảo mật
+```powershell
+npm run lint
+npm run build
+$env:AUDIT_PASSWORD="<admin-password>"
+npm run audit:menu
+```
 
-`.env.local` bị loại khỏi Git. Publishable key có thể dùng ở client; không đặt service-role key trong biến `NEXT_PUBLIC_*`.
+`audit:menu` so từng món cũ với Supabase theo source ID, tên, giá, loại và ảnh.
+
+## Local Print Bridge
+
+Bridge phải chạy trên máy Windows tại quán:
+
+```powershell
+cd bridge
+npm ci
+Copy-Item .env.example .env
+npm start
+```
+
+Điền service-role key chỉ trong `bridge/.env`; tên máy in trong Admin → Cài đặt phải trùng tên Windows. Không đưa service-role key hoặc Zalo token vào biến `NEXT_PUBLIC_*`.
+
+## Triển khai
+
+Vercel cần các biến:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+- `NEXT_PUBLIC_SITE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY` (chỉ server, dùng quản lý Auth nhân viên)
+- `ZALO_BOT_TOKEN`, `ZALO_BOT_CHAT_ID` nếu bật gửi Zalo
+
+Quy trình vận hành, backup và rollback nằm trong [docs/OPERATIONS.md](docs/OPERATIONS.md). Trạng thái parity nằm trong [docs/PARITY_AUDIT.md](docs/PARITY_AUDIT.md).
