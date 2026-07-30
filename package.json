@@ -11,6 +11,7 @@
     "start": "next start",
     "test": "npm run build",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "audit:menu": "node --env-file=.env.local scripts/audit-menu.mjs",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {

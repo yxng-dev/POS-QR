@@ -1,137 +1,122 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, History, ImageUp, LayoutGrid, LogOut, Pencil, Plus, ReceiptText, Trash2, Users, UtensilsCrossed, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ImageUp, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { z } from "zod";
-import { demoCategories, demoMenu } from "@/lib/demo-data";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { AdminShell } from "@/components/admin-shell";
+import { supabase } from "@/lib/supabase";
 import type { Category, MenuItem } from "@/lib/types";
-import { LanguageSwitcher } from "@/lib/i18n";
-import { useStaffAuth } from "@/lib/use-staff-auth";
+import { useI18n } from "@/lib/i18n";
 
 const schema = z.object({
-  name: z.string().trim().min(2, "Tên món cần ít nhất 2 ký tự"),
-  price: z.coerce.number().positive("Giá phải lớn hơn 0"),
-  category_id: z.string().min(1),
-  description: z.string().trim().max(300),
-  image_url: z.string().url("URL ảnh chưa hợp lệ").or(z.literal("")),
+  name: z.string().trim().min(2),
+  name_de: z.string().trim().max(160),
+  price: z.coerce.number().positive(),
+  category_id: z.string().uuid(),
+  description: z.string().trim().max(500),
+  description_de: z.string().trim().max(500),
+  item_type: z.enum(["COMBO", "FOOD", "DRINK"]),
+  kitchen_category: z.string().trim().min(1),
+  image_url: z.string().url().or(z.literal("")),
 });
-const blank = { name: "", price: "590", category_id: "cat-signature", description: "", image_url: "" };
+type FormState = {
+  name: string; name_de: string; price: string; category_id: string;
+  description: string; description_de: string; item_type: "COMBO" | "FOOD" | "DRINK";
+  kitchen_category: string; image_url: string;
+};
+const blank: FormState = { name: "", name_de: "", price: "590", category_id: "", description: "", description_de: "", item_type: "FOOD", kitchen_category: "KITCHEN", image_url: "" };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function AdminPage() {
-  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin"]);
-  const [items, setItems] = useState<MenuItem[]>(demoMenu);
-  const [categories, setCategories] = useState<Category[]>(demoCategories);
+  const { locale } = useI18n();
+  const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
+  const [items, setItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [editing, setEditing] = useState<MenuItem | null>(null);
-  const [form, setForm] = useState(blank);
+  const [form, setForm] = useState<FormState>(blank);
   const [modal, setModal] = useState(false);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("ALL");
 
-  useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    Promise.all([supabase.from("menu_items").select("*").order("name"), supabase.from("categories").select("*").order("sort_order")]).then(([menu, cats]) => {
-      if (menu.data?.length) setItems(menu.data);
-      if (cats.data?.length) setCategories(cats.data);
-    });
+  const load = useCallback(async () => {
+    const [menuResult, categoryResult] = await Promise.all([
+      supabase.from("menu_items").select("*").order("name"),
+      supabase.from("categories").select("*").order("sort_order"),
+    ]);
+    if (menuResult.error) setError(menuResult.error.message); else setItems((menuResult.data ?? []) as MenuItem[]);
+    setCategories((categoryResult.data ?? []) as Category[]);
   }, []);
+  useEffect(() => { queueMicrotask(load); }, [load]);
+
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return items.filter(item => (type === "ALL" || item.item_type === type) &&
+      (!normalized || item.name.toLowerCase().includes(normalized) || (item.name_de || "").toLowerCase().includes(normalized)));
+  }, [items, query, type]);
 
   function open(item?: MenuItem) {
     setEditing(item ?? null);
-    setForm(item ? { name: item.name, price: String(item.price), category_id: item.category_id, description: item.description ?? "", image_url: item.image_url ?? "" } : { ...blank, category_id: categories[0]?.id ?? "" });
+    setForm(item ? {
+      name: item.name, name_de: item.name_de ?? "", price: String(item.price),
+      category_id: item.category_id, description: item.description ?? "", description_de: item.description_de ?? "",
+      item_type: item.item_type ?? "FOOD", kitchen_category: item.kitchen_category ?? "KITCHEN", image_url: item.image_url ?? "",
+    } : { ...blank, category_id: categories[0]?.id ?? "" });
     setError("");
     setModal(true);
   }
 
   async function save() {
     const parsed = schema.safeParse(form);
-    if (!parsed.success) { setError(parsed.error.issues[0].message); return; }
-    const payload = { ...parsed.data, image_url: parsed.data.image_url || null, is_available: editing?.is_available ?? true };
-    if (editing) {
-      setItems((current) => current.map((item) => item.id === editing.id ? { ...item, ...payload } : item));
-      if (isSupabaseConfigured && !editing.id.startsWith("m")) await supabase.from("menu_items").update(payload).eq("id", editing.id);
-    } else {
-      const optimistic = { id: crypto.randomUUID(), ...payload } as MenuItem;
-      setItems((current) => [optimistic, ...current]);
-      if (isSupabaseConfigured) {
-        const { data } = await supabase.from("menu_items").insert(payload).select("*").single();
-        if (data) setItems((current) => current.map((item) => item.id === optimistic.id ? data : item));
-      }
-    }
-    setModal(false);
+    if (!parsed.success) { setError(tr("Vui lòng kiểm tra đầy đủ thông tin món.", "Bitte alle Angaben prüfen.")); return; }
+    const payload = {
+      ...parsed.data, name_de: parsed.data.name_de || null,
+      description: parsed.data.description || null, description_de: parsed.data.description_de || null,
+      image_url: parsed.data.image_url || null, is_available: editing?.is_available ?? true,
+    };
+    const result = editing
+      ? await supabase.from("menu_items").update(payload).eq("id", editing.id)
+      : await supabase.from("menu_items").insert(payload);
+    if (result.error) setError(result.error.message);
+    else { setModal(false); await load(); }
   }
 
   async function remove(item: MenuItem) {
-    setItems((current) => current.filter((x) => x.id !== item.id));
-    if (isSupabaseConfigured && !item.id.startsWith("m")) await supabase.from("menu_items").delete().eq("id", item.id);
+    if (!window.confirm(tr(`Xóa ${item.name}?`, `${item.name} löschen?`))) return;
+    const { error } = await supabase.from("menu_items").delete().eq("id", item.id);
+    if (error) {
+      await supabase.from("menu_items").update({ is_available: false }).eq("id", item.id);
+      setError(tr("Món đã có lịch sử nên được chuyển sang tạm hết thay vì xóa.", "Historisches Gericht wurde deaktiviert."));
+    }
+    await load();
   }
 
   async function toggle(item: MenuItem) {
-    setItems((current) => current.map((x) => x.id === item.id ? { ...x, is_available: !x.is_available } : x));
-    if (isSupabaseConfigured && !item.id.startsWith("m")) await supabase.from("menu_items").update({ is_available: !item.is_available }).eq("id", item.id);
+    const { error } = await supabase.from("menu_items").update({ is_available: !item.is_available }).eq("id", item.id);
+    if (error) setError(error.message); else await load();
   }
 
   async function upload(file: File) {
     setUploading(true);
-    setError("");
     const path = `${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "-")}`;
-    const result = await supabase.storage.from("menu-images").upload(path, file, { upsert: false });
-    if (result.error) setError("Bạn cần đăng nhập nhân viên trước khi tải ảnh.");
-    else setForm((current) => ({ ...current, image_url: supabase.storage.from("menu-images").getPublicUrl(path).data.publicUrl }));
+    const result = await supabase.storage.from("menu-images").upload(path, file);
+    if (result.error) setError(result.error.message);
+    else setForm(current => ({ ...current, image_url: supabase.storage.from("menu-images").getPublicUrl(path).data.publicUrl }));
     setUploading(false);
   }
 
-  if (authLoading) return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
-
-  return (
-    <main className="app-shell">
-      <nav className="app-nav"><Link className="brand" href="/">HUMAMI<span>●</span></Link><div className="nav-actions"><LanguageSwitcher /><span className="status-pill">{staff?.name} · {staff?.role}</span><button className="secondary-btn" onClick={signOut}><LogOut size={14} /> Đăng xuất</button></div></nav>
-      <div className="admin-layout">
-        <aside className="sidebar">
-          <Link className="active" href="/admin"><UtensilsCrossed size={16} /> Thực đơn</Link>
-          <Link href="/kitchen"><ChefHat size={16} /> Màn hình bếp</Link>
-          <Link href="/admin/orders"><ReceiptText size={16} /> Đơn hàng</Link>
-          <Link href="/admin/history"><History size={16} /> Lịch sử hóa đơn</Link>
-          <Link href="/admin/tables"><LayoutGrid size={16} /> Bàn & QR</Link>
-          <Link href="/admin/stats"><BarChart3 size={16} /> Doanh thu</Link>
-          <Link href="/admin/staff"><Users size={16} /> Nhân viên</Link>
-        </aside>
-        <section className="admin-content">
-          <div className="admin-head">
-            <div><p className="section-kicker">Quản lý thực đơn</p><h1 className="page-title">Món ăn & đồ uống.</h1><p className="muted">{items.length} món trong {categories.length} danh mục</p></div>
-            <button className="primary-btn" onClick={() => open()}><Plus size={16} /> Thêm món mới</button>
-          </div>
-          <div className="table-shell">
-            <table className="data-table">
-              <thead><tr><th>Món</th><th>Danh mục</th><th>Giá</th><th>Trạng thái</th><th /></tr></thead>
-              <tbody>{items.map((item) => <tr key={item.id}>
-                <td><div className="item-cell"><div className="thumb" style={{ backgroundImage: `url("${item.image_url}")` }} /><div><strong>{item.name}</strong><div className="muted">{item.description?.slice(0, 38)}{(item.description?.length ?? 0) > 38 ? "…" : ""}</div></div></div></td>
-                <td>{categories.find((category) => category.id === item.category_id)?.name ?? "Khác"}</td>
-                <td><strong>{money(item.price)}</strong></td>
-                <td><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? "Đang bán" : "Tạm hết"}</button></td>
-                <td><div className="nav-actions"><button className="icon-btn" onClick={() => open(item)} aria-label="Sửa món"><Pencil size={14} /></button><button className="icon-btn" onClick={() => remove(item)} aria-label="Xóa món"><Trash2 size={14} /></button></div></td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-        </section>
-      </div>
-      {modal && <div className="modal-backdrop" onClick={() => setModal(false)}>
-        <div className="modal" onClick={(e) => e.stopPropagation()}>
-          <div className="drawer-head"><h2>{editing ? "Chỉnh sửa món" : "Thêm món mới"}</h2><button className="icon-btn" onClick={() => setModal(false)}><X size={17} /></button></div>
-          <div className="form-grid">
-            <label className="form-group wide">Tên món<input className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-            <label className="form-group">Giá bán<input className="form-input" inputMode="numeric" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} /></label>
-            <label className="form-group">Danh mục<select className="form-input" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
-            <label className="form-group wide">Mô tả<textarea className="form-input" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
-            <label className="form-group wide">URL ảnh<input className="form-input" placeholder="https://…" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} /></label>
-            <label className="secondary-btn"><ImageUp size={15} /> {uploading ? "Đang tải…" : "Tải ảnh lên"}<input hidden type="file" accept="image/*" disabled={uploading} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} /></label>
-          </div>
-          {error && <p className="order-note">{error}</p>}
-          <div className="modal-actions"><button className="secondary-btn" onClick={() => setModal(false)}>Hủy</button><button className="primary-btn" onClick={save}>Lưu món</button></div>
-        </div>
-      </div>}
-    </main>
-  );
+  return <AdminShell active="/admin">
+    <div className="admin-head"><div><p className="section-kicker">Menu management</p><h1 className="page-title">{tr("Món ăn & đồ uống.", "Speisen & Getränke.")}</h1><p className="muted">{items.length} {tr("món trong", "Gerichte in")} {categories.length} {tr("danh mục", "Kategorien")}</p></div><button className="primary-btn" onClick={() => open()}><Plus size={16} />{tr("Thêm món", "Gericht hinzufügen")}</button></div>
+    <div className="menu-admin-tools"><label><Search size={15} /><input placeholder={tr("Tìm tên món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></label><div>{["ALL", "COMBO", "FOOD", "DRINK"].map(value => <button className={type === value ? "active" : ""} key={value} onClick={() => setType(value)}>{value}</button>)}</div></div>
+    {error && <p className="order-note">{error}</p>}
+    <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>Type · Station</th><th>{tr("Danh mục", "Kategorie")}</th><th>{tr("Giá", "Preis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td><b>{item.item_type}</b><div className="muted">{item.kitchen_category}</div></td><td>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td><strong>{money(item.price)}</strong></td><td><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td><div className="nav-actions"><button className="icon-btn" onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
+    {modal && <div className="modal-backdrop" onClick={() => setModal(false)}><div className="modal menu-edit-modal" onClick={event => event.stopPropagation()}><div className="drawer-head"><h2>{editing ? tr("Chỉnh sửa món", "Gericht bearbeiten") : tr("Thêm món", "Gericht hinzufügen")}</h2><button className="icon-btn" onClick={() => setModal(false)}><X size={17} /></button></div><div className="form-grid">
+      <label className="form-group">Tên món (VI)<input className="form-input" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label><label className="form-group">Name (DE)<input className="form-input" value={form.name_de} onChange={event => setForm({ ...form, name_de: event.target.value })} /></label>
+      <label className="form-group">{tr("Giá cent", "Preis in Cent")}<input className="form-input" inputMode="numeric" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /></label><label className="form-group">{tr("Danh mục", "Kategorie")}<select className="form-input" value={form.category_id} onChange={event => setForm({ ...form, category_id: event.target.value })}>{categories.map(category => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
+      <label className="form-group">Type<select className="form-input" value={form.item_type} onChange={event => setForm({ ...form, item_type: event.target.value as FormState["item_type"] })}><option>FOOD</option><option>COMBO</option><option>DRINK</option></select></label><label className="form-group">Station<select className="form-input" value={form.kitchen_category} onChange={event => setForm({ ...form, kitchen_category: event.target.value })}><option>KITCHEN</option><option>BAR</option></select></label>
+      <label className="form-group">Mô tả (VI)<textarea className="form-input" rows={3} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label><label className="form-group">Beschreibung (DE)<textarea className="form-input" rows={3} value={form.description_de} onChange={event => setForm({ ...form, description_de: event.target.value })} /></label>
+      <label className="form-group wide">Image URL<input className="form-input" value={form.image_url} onChange={event => setForm({ ...form, image_url: event.target.value })} /></label><label className="secondary-btn"><ImageUp size={15} />{uploading ? "…" : tr("Tải ảnh lên", "Bild hochladen")}<input hidden type="file" accept="image/*" disabled={uploading} onChange={event => event.target.files?.[0] && upload(event.target.files[0])} /></label>
+    </div>{error && <p className="order-note">{error}</p>}<div className="modal-actions"><button className="secondary-btn" onClick={() => setModal(false)}>{tr("Hủy", "Abbrechen")}</button><button className="primary-btn" onClick={save}><Plus size={14} />{tr("Lưu món", "Speichern")}</button></div></div></div>}
+  </AdminShell>;
 }

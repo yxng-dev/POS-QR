@@ -440,6 +440,21 @@ a { color: inherit; text-decoration: none; }
 .kds-column.cooking .kds-advance { background: #b47c2f; }
 .kds-column.ready .kds-advance { background: #4f8f5e; }
 .kds-empty { min-height: 130px; color: #58534d; display: grid; place-content: center; justify-items: center; gap: 9px; font-size: 10px; }
+.menu-admin-tools { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 22px 0; }
+.menu-admin-tools > label { min-width: min(360px, 100%); display: flex; align-items: center; gap: 9px; padding: 0 13px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+.menu-admin-tools input { width: 100%; height: 42px; border: 0; outline: 0; background: transparent; }
+.menu-admin-tools > div { display: flex; gap: 6px; overflow-x: auto; }
+.menu-admin-tools button { border: 1px solid var(--line); border-radius: 999px; background: white; padding: 8px 12px; cursor: pointer; font-size: 10px; font-weight: 800; }
+.menu-admin-tools button.active { border-color: #24211e; background: #24211e; color: white; }
+.menu-edit-modal { width: min(820px, calc(100vw - 30px)); max-height: calc(100vh - 36px); overflow-y: auto; }
+.table-create-row { display: grid; grid-template-columns: 1fr 1.4fr 130px auto; gap: 10px; margin: 20px 0; padding: 14px; }
+.table-card-head { width: 100%; display: flex; align-items: flex-start; justify-content: space-between; }
+.table-card-fields { width: 100%; display: grid; grid-template-columns: 1fr 84px; gap: 8px; }
+.table-card-fields select { grid-column: 1/-1; }
+.table-status.available { color: #4f8f5e; }
+.table-status.occupied { color: #e15d40; }
+.table-status.paying { color: #b47c2f; }
+.table-status.cleaning { color: #6e79a7; }
 
 @media (max-width: 900px) {
   .portal-grid, .food-grid, .admin-card-grid, .table-card-grid { grid-template-columns: 1fr 1fr; }
@@ -473,6 +488,7 @@ a { color: inherit; text-decoration: none; }
   .invoice-panel.open { display: block; position: fixed; z-index: 70; inset: 0; border: 0; border-radius: 0; overflow-y: auto; }
   .report-grid { grid-template-columns: 1fr; }
   .settings-layout { grid-template-columns: 1fr; }
+  .table-create-row { grid-template-columns: 1fr 1fr; }
   .settings-tabs { display: flex; overflow-x: auto; }
   .settings-tabs button { min-width: max-content; }
 }
@@ -525,4 +541,7 @@ a { color: inherit; text-decoration: none; }
   .kitchen-setting-list input:nth-child(3), .kitchen-setting-list select { grid-column: auto; }
   .printer-create-row { grid-template-columns: 1fr 1fr; }
   .printer-create-row .primary-btn { grid-column: 1/-1; }
+  .menu-admin-tools { align-items: stretch; flex-direction: column; }
+  .menu-admin-tools > label { min-width: 0; }
+  .table-create-row { grid-template-columns: 1fr; }
 }
