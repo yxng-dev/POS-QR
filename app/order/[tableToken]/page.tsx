@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { Check, Minus, Plus, ShoppingBag, X } from "lucide-react";
+import { Check, Minus, Plus, Search, ShoppingBag, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
-const money = (value: number) => new Intl.NumberFormat("vi-VN").format(value) + "đ";
+const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
   const { tableToken } = use(params);
@@ -17,6 +17,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [categories, setCategories] = useState<Category[]>(demoCategories);
   const [menu, setMenu] = useState<MenuItem[]>(demoMenu);
   const [active, setActive] = useState("all");
+  const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState("");
@@ -33,7 +34,11 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     });
   }, []);
 
-  const visible = active === "all" ? menu : menu.filter((item) => item.category_id === active);
+  const visible = menu.filter((item) => {
+    const inCategory = active === "all" || item.category_id === active;
+    const query = search.trim().toLocaleLowerCase(locale);
+    return inCategory && (!query || item.name.toLocaleLowerCase(locale).includes(query) || item.name_de?.toLocaleLowerCase(locale).includes(query));
+  });
   const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
   const total = cart.reduce((sum, line) => sum + line.item.price * line.quantity, 0);
 
@@ -107,6 +112,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       <section className="page-wrap">
         <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
         <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
+        <label className="menu-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={locale === "vi" ? "Tìm món, số món…" : "Gericht oder Nummer suchen…"} /></label>
         <div className="tabs">
           <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}>{locale === "vi" ? "Tất cả" : "Alle"}</button>
           {categories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{locale === "de" ? category.name_de ?? category.name : category.name}</button>)}
@@ -114,7 +120,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         <div className="food-grid">
           {visible.map((item) => (
             <article className="food-card" key={item.id}>
-              <div className="food-image" style={{ backgroundImage: `url("${item.image_url}")` }} />
+              <div className={`food-image ${item.image_url ? "" : "food-image-empty"}`} style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>{!item.image_url && <Utensils size={28} />}</div>
               <div className="food-body">
                 <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p><span className="price">{money(item.price)}</span></div>
                 <button className="round-btn" onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>

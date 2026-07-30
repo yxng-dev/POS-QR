@@ -17,8 +17,8 @@ const schema = z.object({
   description: z.string().trim().max(300),
   image_url: z.string().url("URL ảnh chưa hợp lệ").or(z.literal("")),
 });
-const blank = { name: "", price: "59000", category_id: "cat-signature", description: "", image_url: "" };
-const money = (value: number) => new Intl.NumberFormat("vi-VN").format(value) + "đ";
+const blank = { name: "", price: "590", category_id: "cat-signature", description: "", image_url: "" };
+const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function AdminPage() {
   const { staff, loading: authLoading, signOut } = useStaffAuth();
@@ -92,9 +92,9 @@ export default function AdminPage() {
         <aside className="sidebar">
           <Link className="active" href="/admin"><UtensilsCrossed size={16} /> Thực đơn</Link>
           <Link href="/kitchen"><ChefHat size={16} /> Màn hình bếp</Link>
-          <Link href="/admin"><ReceiptText size={16} /> Đơn hàng</Link>
-          <Link href="/admin"><LayoutGrid size={16} /> Bàn & QR</Link>
-          <Link href="/admin"><BarChart3 size={16} /> Doanh thu</Link>
+          <Link href="/admin/orders"><ReceiptText size={16} /> Đơn hàng</Link>
+          <Link href="/admin/tables"><LayoutGrid size={16} /> Bàn & QR</Link>
+          <Link href="/admin/stats"><BarChart3 size={16} /> Doanh thu</Link>
         </aside>
         <section className="admin-content">
           <div className="admin-head">

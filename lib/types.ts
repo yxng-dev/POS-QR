@@ -1,5 +1,6 @@
 export type MenuItem = {
   id: string;
+  source_item_id?: number | null;
   category_id: string;
   name: string;
   name_de?: string | null;
@@ -8,6 +9,8 @@ export type MenuItem = {
   description_de?: string | null;
   image_url: string | null;
   is_available: boolean;
+  item_type?: "COMBO" | "FOOD" | "DRINK";
+  kitchen_category?: string;
 };
 
 export type Category = { id: string; name: string; name_de?: string | null; sort_order: number };
