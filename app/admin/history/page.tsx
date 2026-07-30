@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CalendarDays, CreditCard, ReceiptText, Search, UserRound, X } from "lucide-react";
+import { Banknote, CalendarDays, CreditCard, MessageCircle, Printer, ReceiptText, Search, UserRound, X } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
@@ -69,6 +69,22 @@ export default function HistoryPage() {
   }, [invoices, query]);
   const revenue = filtered.reduce((sum, invoice) => sum + invoice.total, 0);
 
+  async function reprint(invoice: Invoice) {
+    const { error } = await supabase.rpc("queue_invoice_print", { p_invoice_id: invoice.id, p_reprint: true });
+    setMessage(error ? error.message : tr("Đã đưa hóa đơn vào hàng đợi in.", "Rechnung zur Druckwarteschlange hinzugefügt."));
+  }
+
+  async function sendZalo(invoice: Invoice) {
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/zalo/send-invoice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+      body: JSON.stringify({ invoiceId: invoice.id }),
+    });
+    const payload = await response.json();
+    setMessage(response.ok ? tr("Đã gửi hóa đơn qua Zalo.", "Rechnung wurde über Zalo gesendet.") : payload.error || "Zalo error");
+  }
+
   return <AdminShell active="/admin/history">
     <div className="invoice-page-head">
       <div><p className="section-kicker">Invoice history</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
@@ -103,6 +119,7 @@ export default function HistoryPage() {
             <strong>{tr("Tổng thanh toán", "Gesamt")}<b>{money(selected.total)}</b></strong>
             {selected.payment_method === "cash" && <><span>{tr("Tiền khách đưa", "Gegeben")}<b>{money(selected.cash_given)}</b></span><span>{tr("Tiền thừa", "Rückgeld")}<b>{money(selected.change_due)}</b></span></>}
           </div>
+          <div className="invoice-output-actions"><button className="invoice-print-button" onClick={() => reprint(selected)}><Printer size={16} />{tr("In lại hóa đơn", "Erneut drucken")}</button><button className="invoice-zalo-button" onClick={() => sendZalo(selected)}><MessageCircle size={16} />Zalo</button></div>
         </> : <div className="invoice-placeholder"><ReceiptText size={36} /><p>{tr("Chọn một hóa đơn để xem chi tiết", "Rechnung für Details auswählen")}</p></div>}
       </div>
     </section>

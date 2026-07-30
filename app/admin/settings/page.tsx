@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, ChefHat, Plus, ReceiptText, Save, Trash2 } from "lucide-react";
+import { Building2, ChefHat, Plus, Printer, ReceiptText, Save, Trash2 } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
@@ -9,22 +9,29 @@ import { useI18n } from "@/lib/i18n";
 type StoreProfile = { name: string; subtitle: string; address: string; phone: string; currency: string; locale: string; timezone: string };
 type ReceiptConfig = { footer_vi: string; footer_de: string; show_logo: boolean; paper_width_mm: number };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest: string; sort_order: number };
+type PrinterRow = { id: string; name: string; station: string; device_name: string; paper_width_mm: number; is_active: boolean };
 const defaultStore: StoreProfile = { name: "Humami", subtitle: "Sushi Bar", address: "", phone: "", currency: "EUR", locale: "vi", timezone: "Europe/Berlin" };
 const defaultReceipt: ReceiptConfig = { footer_vi: "Cảm ơn quý khách!", footer_de: "Vielen Dank!", show_logo: true, paper_width_mm: 80 };
 
 export default function SettingsPage() {
   const { locale } = useI18n();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const [tab, setTab] = useState<"general" | "kitchen" | "receipt">("general");
+  const [tab, setTab] = useState<"general" | "kitchen" | "receipt" | "printers">("general");
   const [store, setStore] = useState(defaultStore);
   const [receipt, setReceipt] = useState(defaultReceipt);
   const [kitchen, setKitchen] = useState<KitchenCategory[]>([]);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [printers, setPrinters] = useState<PrinterRow[]>([]);
+  const [newPrinter, setNewPrinter] = useState({ name: "", station: "KITCHEN", device_name: "", paper_width_mm: 80 });
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from("app_settings").select("key,value");
+    const [{ data, error }, printerResult] = await Promise.all([
+      supabase.from("app_settings").select("key,value"),
+      supabase.from("printers").select("*").order("name"),
+    ]);
     if (error) { setMessage(error.message); return; }
+    setPrinters((printerResult.data ?? []) as PrinterRow[]);
     for (const row of data ?? []) {
       if (row.key === "store_profile") setStore({ ...defaultStore, ...(row.value as StoreProfile) });
       if (row.key === "receipt") setReceipt({ ...defaultReceipt, ...(row.value as ReceiptConfig) });
@@ -44,6 +51,18 @@ export default function SettingsPage() {
     setKitchen(current => [...current, { id: `CAT_${Date.now()}`, label_vi: "Danh mục mới", label_de: "Neue Kategorie", printer_dest: "KITCHEN", sort_order: current.length }]);
   }
 
+  async function addPrinter() {
+    if (!newPrinter.name.trim() || !newPrinter.device_name.trim()) return;
+    const { error } = await supabase.from("printers").insert(newPrinter);
+    if (error) setMessage(error.message);
+    else { setNewPrinter({ name: "", station: "KITCHEN", device_name: "", paper_width_mm: 80 }); await load(); }
+  }
+
+  async function removePrinter(id: string) {
+    const { error } = await supabase.from("printers").delete().eq("id", id);
+    if (error) setMessage(error.message); else await load();
+  }
+
   return <AdminShell active="/admin/settings">
     <div className="admin-head"><div><p className="section-kicker">System settings</p><h1 className="page-title">{tr("Cấu hình.", "Einstellungen.")}</h1><p className="muted">{tr("Thông tin quán, bếp và hóa đơn", "Restaurant, Küche und Beleg")}</p></div></div>
     <div className="settings-layout">
@@ -51,6 +70,7 @@ export default function SettingsPage() {
         <button className={tab === "general" ? "active" : ""} onClick={() => setTab("general")}><Building2 size={17} /><span>{tr("Thông tin quán", "Restaurant")}</span></button>
         <button className={tab === "kitchen" ? "active" : ""} onClick={() => setTab("kitchen")}><ChefHat size={17} /><span>{tr("Danh mục bếp", "Küchen-Kategorien")}</span></button>
         <button className={tab === "receipt" ? "active" : ""} onClick={() => setTab("receipt")}><ReceiptText size={17} /><span>{tr("Hóa đơn", "Beleg")}</span></button>
+        <button className={tab === "printers" ? "active" : ""} onClick={() => setTab("printers")}><Printer size={17} /><span>{tr("Máy in", "Drucker")}</span></button>
       </aside>
       <section className="settings-panel">
         {tab === "general" && <><header><h2>{tr("Thông tin quán", "Restaurantprofil")}</h2><p>{tr("Hiển thị trên POS và hóa đơn.", "Wird im POS und auf Belegen angezeigt.")}</p></header><div className="settings-form-grid">
@@ -67,6 +87,7 @@ export default function SettingsPage() {
           <label>{tr("Khổ giấy (mm)", "Papierbreite (mm)")}<select value={receipt.paper_width_mm} onChange={event => setReceipt({ ...receipt, paper_width_mm: Number(event.target.value) })}><option value={58}>58 mm</option><option value={80}>80 mm</option></select></label>
           <label className="settings-check"><input type="checkbox" checked={receipt.show_logo} onChange={event => setReceipt({ ...receipt, show_logo: event.target.checked })} />{tr("Hiển thị logo", "Logo anzeigen")}</label>
         </div><button className="primary-btn" disabled={saving} onClick={() => save("receipt", receipt)}><Save size={15} />{tr("Lưu hóa đơn", "Beleg speichern")}</button></>}
+        {tab === "printers" && <><header><h2>{tr("Máy in tại quán", "Lokale Drucker")}</h2><p>{tr("Tên thiết bị phải trùng với tên máy in trong Windows.", "Der Gerätename muss dem Windows-Druckernamen entsprechen.")}</p></header><div className="printer-create-row"><input placeholder={tr("Tên hiển thị", "Anzeigename")} value={newPrinter.name} onChange={event => setNewPrinter({ ...newPrinter, name: event.target.value })} /><input placeholder="Windows device name" value={newPrinter.device_name} onChange={event => setNewPrinter({ ...newPrinter, device_name: event.target.value })} /><select value={newPrinter.station} onChange={event => setNewPrinter({ ...newPrinter, station: event.target.value })}><option value="KITCHEN">KITCHEN</option><option value="BAR">BAR</option><option value="CASHIER">CASHIER</option></select><select value={newPrinter.paper_width_mm} onChange={event => setNewPrinter({ ...newPrinter, paper_width_mm: Number(event.target.value) })}><option value={58}>58 mm</option><option value={80}>80 mm</option></select><button className="primary-btn" onClick={addPrinter}><Plus size={14} />{tr("Thêm", "Neu")}</button></div><div className="printer-list">{printers.map(row => <div key={row.id}><span><Printer size={16} /></span><p><b>{row.name}</b><small>{row.device_name} · {row.station} · {row.paper_width_mm}mm</small></p><i>{row.is_active ? "ONLINE" : "OFF"}</i><button onClick={() => removePrinter(row.id)}><Trash2 size={14} /></button></div>)}</div></>}
         {message && <p className="settings-message">{message}</p>}
       </section>
     </div>
