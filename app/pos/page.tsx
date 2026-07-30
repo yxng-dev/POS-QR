@@ -1,0 +1,225 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowLeft, CircleDollarSign, Grid2X2, LogOut, Minus, Plus,
+  Search, ShoppingCart, Sparkles, UsersRound, Utensils,
+} from "lucide-react";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { supabase } from "@/lib/supabase";
+import { useStaffAuth } from "@/lib/use-staff-auth";
+import type { Category, MenuItem, OrderStatus } from "@/lib/types";
+
+type TableStatus = "available" | "occupied" | "paying" | "cleaning";
+type TableRow = {
+  id: string;
+  number: string;
+  label: string | null;
+  capacity: number;
+  status: TableStatus;
+  sort_order: number;
+};
+type PosItem = {
+  id: string;
+  menu_item_id: string;
+  quantity: number;
+  note: string | null;
+  unit_price: number;
+  status: OrderStatus;
+  menu_item: MenuItem | null;
+};
+type PosOrder = {
+  id: string;
+  table_id: string;
+  order_number: number;
+  status: OrderStatus;
+  created_at: string;
+  order_items: PosItem[];
+};
+
+const money = (value: number) =>
+  new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+
+export default function PosPage() {
+  const { locale } = useI18n();
+  const { staff, loading: authLoading, signOut } = useStaffAuth();
+  const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
+  const [tables, setTables] = useState<TableRow[]>([]);
+  const [orders, setOrders] = useState<PosOrder[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [menu, setMenu] = useState<MenuItem[]>([]);
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState("all");
+  const [query, setQuery] = useState("");
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const [mobileCart, setMobileCart] = useState(false);
+
+  const load = useCallback(async () => {
+    const [tableResult, orderResult, categoryResult, menuResult] = await Promise.all([
+      supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
+      supabase.from("orders")
+        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,menu_item:menu_items(*))")
+        .not("status", "in", "(paid,cancelled)")
+        .order("created_at", { ascending: false }),
+      supabase.from("categories").select("*").order("sort_order"),
+      supabase.from("menu_items").select("*").eq("is_available", true).order("name"),
+    ]);
+    setTables((tableResult.data ?? []) as TableRow[]);
+    setOrders((orderResult.data ?? []) as unknown as PosOrder[]);
+    setCategories((categoryResult.data ?? []) as Category[]);
+    setMenu((menuResult.data ?? []) as MenuItem[]);
+  }, []);
+
+  useEffect(() => { queueMicrotask(load); }, [load]);
+  useEffect(() => {
+    const channel = supabase.channel("pos-core")
+      .on("postgres_changes", { event: "*", schema: "public", table: "restaurant_tables" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, load)
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [load]);
+
+  const selectedTable = tables.find(table => table.id === selectedTableId) ?? null;
+  const selectedOrder = orders.find(order => order.table_id === selectedTableId) ?? null;
+  const itemsByMenuId = useMemo(
+    () => new Map((selectedOrder?.order_items ?? []).map(item => [item.menu_item_id, item])),
+    [selectedOrder],
+  );
+  const filteredMenu = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase(locale);
+    return menu.filter(item => {
+      const inCategory = categoryId === "all" || item.category_id === categoryId;
+      const name = locale === "de" && item.name_de ? item.name_de : item.name;
+      return inCategory && (!normalized || name.toLocaleLowerCase(locale).includes(normalized));
+    });
+  }, [categoryId, locale, menu, query]);
+  const total = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
+  const totalQty = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+
+  async function ensureOrder() {
+    if (!selectedTableId) return null;
+    if (selectedOrder) return selectedOrder.id;
+    const { data, error } = await supabase.rpc("open_staff_table_order", { p_table_id: selectedTableId, p_guest_count: 1 });
+    if (error) {
+      setMessage(error.message);
+      return null;
+    }
+    return data.id as string;
+  }
+
+  async function setQuantity(menuItem: MenuItem, quantity: number, note?: string | null) {
+    setSavingId(menuItem.id);
+    setMessage("");
+    const orderId = await ensureOrder();
+    if (!orderId) {
+      setSavingId(null);
+      return;
+    }
+    const { error } = await supabase.rpc("set_pos_order_item_quantity", {
+      p_order_id: orderId,
+      p_menu_item_id: menuItem.id,
+      p_quantity: Math.max(0, quantity),
+      p_note: note ?? null,
+    });
+    if (error) setMessage(error.message);
+    await load();
+    setSavingId(null);
+  }
+
+  function tableSummary(table: TableRow) {
+    const order = orders.find(entry => entry.table_id === table.id);
+    const quantity = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+    const amount = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
+    return { order, quantity, amount };
+  }
+
+  if (authLoading) return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
+
+  if (!selectedTable) {
+    const available = tables.filter(table => table.status === "available").length;
+    const occupied = tables.filter(table => table.status === "occupied").length;
+    const paying = tables.filter(table => table.status === "paying" || table.status === "cleaning").length;
+    return (
+      <main className="pos-shell">
+        <header className="pos-topbar">
+          <div><span className="pos-brand">HUMAMI</span><span className="pos-mode">POINT OF SALE</span></div>
+          <div className="pos-user"><LanguageSwitcher /><span>{staff?.name} · {staff?.role}</span><button onClick={signOut}><LogOut size={16} /></button></div>
+        </header>
+        <section className="pos-table-page">
+          <div className="pos-page-head">
+            <div><p className="section-kicker">Floor map</p><h1>{tr("Quản lý bàn", "Tischverwaltung")}</h1></div>
+            <div className="pos-table-stats"><span><b>{tables.length}</b>{tr("Tổng", "Gesamt")}</span><span><b>{available}</b>{tr("Trống", "Frei")}</span><span><b>{occupied}</b>{tr("Phục vụ", "Bedienung")}</span><span><b>{paying}</b>{tr("Chờ dọn", "Reinigung")}</span></div>
+          </div>
+          <div className="pos-table-grid">
+            {tables.map(table => {
+              const summary = tableSummary(table);
+              const status = summary.order ? "occupied" : table.status;
+              return (
+                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => setSelectedTableId(table.id)}>
+                  <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
+                  {status === "available"
+                    ? <div className="pos-empty-table"><UsersRound size={19} /><small>{table.capacity} {tr("khách", "Gäste")}</small><i><Plus size={20} /></i></div>
+                    : <div className="pos-busy-table"><small><Utensils size={14} /> {summary.quantity} {tr("món", "Gerichte")}</small><b>{money(summary.amount)}</b></div>}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="pos-shell pos-order-shell">
+      <header className="pos-topbar">
+        <div className="pos-order-title"><button onClick={() => setSelectedTableId(null)}><ArrowLeft size={18} /></button><span><small>{tr("Đang phục vụ", "In Bedienung")}</small><b>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</b></span></div>
+        <div className="pos-user"><LanguageSwitcher /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
+      </header>
+      <div className="pos-workspace">
+        <section className="pos-menu-panel">
+          <div className="pos-menu-tools">
+            <div className="pos-search"><Search size={17} /><input placeholder={tr("Tìm món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></div>
+            <button className="pos-floor-button" onClick={() => setSelectedTableId(null)}><Grid2X2 size={17} />{tr("Sơ đồ bàn", "Tischplan")}</button>
+          </div>
+          <div className="pos-category-tabs">
+            <button className={categoryId === "all" ? "active" : ""} onClick={() => setCategoryId("all")}>{tr("Tất cả", "Alle")}</button>
+            {categories.map(category => <button className={categoryId === category.id ? "active" : ""} key={category.id} onClick={() => setCategoryId(category.id)}>{locale === "de" && category.name_de ? category.name_de : category.name}</button>)}
+          </div>
+          <div className="pos-food-grid">
+            {filteredMenu.map(menuItem => {
+              const line = itemsByMenuId.get(menuItem.id);
+              const name = locale === "de" && menuItem.name_de ? menuItem.name_de : menuItem.name;
+              return (
+                <article className="pos-food-card" key={menuItem.id}>
+                  <button className="pos-food-photo" style={menuItem.image_url ? { backgroundImage: `url("${menuItem.image_url}")` } : undefined} onClick={() => setQuantity(menuItem, (line?.quantity ?? 0) + 1)}>
+                    {!menuItem.image_url && <Sparkles size={26} />}
+                    {!!line?.quantity && <span>{line.quantity}</span>}
+                  </button>
+                  <div><h3>{name}</h3><footer><strong>{money(menuItem.price)}</strong>{line
+                    ? <div className="pos-qty"><button disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, line.quantity - 1, line.note)}><Minus size={15} /></button><b>{line.quantity}</b><button disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, line.quantity + 1, line.note)}><Plus size={15} /></button></div>
+                    : <button className="pos-add" disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, 1)}><Plus size={17} /></button>}</footer></div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+        <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
+          <div className="pos-cart-head"><div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div><button onClick={() => setMobileCart(false)}>×</button></div>
+          <div className="pos-cart-lines">
+            {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}
+            {selectedOrder?.order_items.map(line => {
+              const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
+              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
+            })}
+          </div>
+          {message && <p className="pos-error">{message}</p>}
+          <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
+          <button className="pos-pay-button" disabled={!totalQty}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
+        </aside>
+      </div>
+      {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
+    </main>
+  );
+}

@@ -5,7 +5,7 @@ export function homeForRole(role: StaffProfile["role"]) {
     case "kitchen":
       return "/kitchen";
     case "waiter":
-      return "/admin/orders";
+      return "/pos";
     case "cashier":
       return "/admin/history";
     default:

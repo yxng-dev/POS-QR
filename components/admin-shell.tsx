@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, Users, UtensilsCrossed } from "lucide-react";
+import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, ShoppingBag, Users, UtensilsCrossed } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth } from "@/lib/use-staff-auth";
 
 const links = [
+  { href: "/pos", label: "POS tại quầy", icon: ShoppingBag },
   { href: "/admin", label: "Thực đơn", icon: UtensilsCrossed },
   { href: "/kitchen", label: "Sushi bar", icon: ChefHat },
   { href: "/admin/orders", label: "Đơn hàng", icon: ReceiptText },
