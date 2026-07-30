@@ -67,6 +67,12 @@ export default function PosPage() {
 
   const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialTableResolved = useRef(false);
+
+  const selectTable = useCallback((tableId: string) => {
+    setSelectedTableId(tableId);
+    window.localStorage.setItem("humami-pos-table", tableId);
+  }, []);
 
   const loadOperations = useCallback(async () => {
     const [tableResult, orderResult] = await Promise.all([
@@ -76,9 +82,18 @@ export default function PosPage() {
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
-    setTables((tableResult.data ?? []) as TableRow[]);
-    setOrders((orderResult.data ?? []) as unknown as PosOrder[]);
-  }, []);
+    const tableRows = (tableResult.data ?? []) as TableRow[];
+    const orderRows = (orderResult.data ?? []) as unknown as PosOrder[];
+    setTables(tableRows);
+    setOrders(orderRows);
+    if (!initialTableResolved.current && tableRows.length) {
+      initialTableResolved.current = true;
+      const storedTableId = window.localStorage.getItem("humami-pos-table");
+      const storedTable = tableRows.find(table => table.id === storedTableId);
+      const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
+      selectTable((storedTable ?? occupiedTable ?? tableRows[0]).id);
+    }
+  }, [selectTable]);
 
   const loadCatalog = useCallback(async () => {
     const [categoryResult, menuResult] = await Promise.all([
@@ -199,7 +214,6 @@ export default function PosPage() {
     setMobileCart(false);
     await refreshOperationsNow();
     window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
-    setSelectedTableId(null);
     setSavingId(null);
   }
 
@@ -222,7 +236,7 @@ export default function PosPage() {
       setMessage(error.message);
     } else {
       setTableAction(null);
-      setSelectedTableId(targetTableId);
+      selectTable(targetTableId);
       await refreshOperationsNow();
     }
     setSavingId(null);
@@ -288,7 +302,7 @@ export default function PosPage() {
               const summary = tableSummary(table);
               const status = summary.order ? "occupied" : table.status;
               return (
-                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => setSelectedTableId(table.id)}>
+                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => selectTable(table.id)}>
                   <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
                   {status === "available"
                     ? <div className="pos-empty-table"><UsersRound size={19} /><small>{table.capacity} {tr("khách", "Gäste")}</small><i><Plus size={20} /></i></div>
