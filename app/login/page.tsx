@@ -8,7 +8,7 @@ import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 export default function LoginPage() {
   const { t } = useI18n();
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState(() => {
     if (typeof window === "undefined") return "";
@@ -19,6 +19,8 @@ export default function LoginPage() {
   async function submit(event: FormEvent) {
     event.preventDefault();
     setLoading(true);
+    const normalized = username.trim().toLowerCase();
+    const email = normalized.includes("@") ? normalized : `${normalized}@staff.humami.de`;
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) setMessage(t("invalidLogin"));
     else {
@@ -45,7 +47,7 @@ export default function LoginPage() {
       <form className="modal" onSubmit={submit} style={{ boxShadow: "none", border: "1px solid var(--line)" }}>
         <div className="portal-icon"><LockKeyhole size={21} /></div>
         <div className="form-grid">
-          <label className="form-group wide">Email<input className="form-input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="form-group wide">Username<input className="form-input" autoComplete="username" required value={username} onChange={(e) => setUsername(e.target.value)} /></label>
           <label className="form-group wide">{t("password")}<input className="form-input" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         </div>
         {message && <p className="order-note">{message}</p>}
