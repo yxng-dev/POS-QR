@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, List, LogOut, Menu,
+  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut, Menu,
   Minus, Plus, Printer, ReceiptText, Search, Settings, ShoppingCart, Sparkles,
   Split, TrendingUp, UserRound, UsersRound, Utensils, X,
 } from "lucide-react";
@@ -217,6 +217,20 @@ export default function PosPage() {
     setSavingId(null);
   }
 
+  async function updateOrderStatus(status: OrderStatus) {
+    if (!selectedOrder || selectedOrder.status === status) return;
+    setSavingId("order-status");
+    setMessage("");
+    const [orderResult, itemResult] = await Promise.all([
+      supabase.from("orders").update({ status }).eq("id", selectedOrder.id),
+      supabase.from("order_items").update({ status }).eq("order_id", selectedOrder.id),
+    ]);
+    const error = orderResult.error ?? itemResult.error;
+    if (error) setMessage(error.message);
+    else await load();
+    setSavingId(null);
+  }
+
   function tableSummary(table: TableRow) {
     const order = orders.find(entry => entry.table_id === table.id);
     const quantity = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
@@ -272,7 +286,6 @@ export default function PosPage() {
           <div className="pos-rail-main">
             <button onClick={() => setSelectedTableId(null)} title="Sơ đồ bàn"><Grid2X2 size={22} /></button>
             <button className="active" title="Gọi món"><Utensils size={23} /></button>
-            <Link href="/admin/orders" title="Đơn hàng"><List size={22} /></Link>
             <Link href="/admin/history" title="Lịch sử hóa đơn"><ReceiptText size={21} /></Link>
             <Link href="/admin/stats" title="Doanh thu"><TrendingUp size={22} /></Link>
             <Link href="/admin/staff" title="Nhân viên"><UserRound size={22} /></Link>
@@ -316,6 +329,7 @@ export default function PosPage() {
           {!!selectedOrder?.order_items.length && <div className="pos-table-actions">
             <button onClick={() => openTableAction("split")}><Split size={14} />{tr("Tách món", "Artikel teilen")}</button>
             <button onClick={() => openTableAction("transfer")}><ArrowRightLeft size={14} />{tr("Chuyển bàn", "Tisch wechseln")}</button>
+            <label><span>{tr("Trạng thái đơn", "Bestellstatus")}</span><select aria-label={tr("Trạng thái đơn", "Bestellstatus")} value={selectedOrder.status} disabled={savingId === "order-status"} onChange={event => updateOrderStatus(event.target.value as OrderStatus)}><option value="pending">pending</option><option value="confirmed">confirmed</option><option value="cooking">cooking</option><option value="ready">ready</option><option value="served">served</option><option value="cancelled">cancelled</option></select></label>
           </div>}
           <div className="pos-cart-lines">
             {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}

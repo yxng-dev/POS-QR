@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, Settings, ShieldCheck, ShoppingBag, Users, UtensilsCrossed } from "lucide-react";
+import { BarChart3, ChefHat, History, LayoutGrid, LogOut, Settings, ShieldCheck, ShoppingBag, Users, UtensilsCrossed } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
@@ -10,7 +10,6 @@ const links = [
   { href: "/pos", label: "POS tại quầy", icon: ShoppingBag },
   { href: "/admin", label: "Thực đơn", icon: UtensilsCrossed },
   { href: "/kitchen", label: "Sushi bar", icon: ChefHat },
-  { href: "/admin/orders", label: "Đơn hàng", icon: ReceiptText },
   { href: "/admin/history", label: "Lịch sử hóa đơn", icon: History },
   { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3 },
@@ -22,7 +21,6 @@ const links = [
 export function AdminShell({ active, children }: { active: string; children: React.ReactNode }) {
   const allowedByPath: Record<string, StaffRole[]> = {
     "/admin": ["admin"],
-    "/admin/orders": ["admin", "waiter", "cashier"],
     "/admin/history": ["admin", "cashier"],
     "/admin/tables": ["admin"],
     "/admin/stats": ["admin"],
@@ -36,7 +34,6 @@ export function AdminShell({ active, children }: { active: string; children: Rea
   const visibleLinks = links.filter(link =>
     staff?.role === "admin" ||
     link.href === "/pos" ||
-    (link.href === "/admin/orders" && ["waiter", "cashier"].includes(staff?.role ?? "")) ||
     (link.href === "/admin/history" && staff?.role === "cashier")
   );
 

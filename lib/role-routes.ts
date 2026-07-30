@@ -7,8 +7,8 @@ export function homeForRole(role: StaffRole) {
     case "waiter":
       return "/pos";
     case "cashier":
-      return "/admin/history";
+      return "/pos";
     default:
-      return "/admin";
+      return "/pos";
   }
 }
