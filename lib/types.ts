@@ -1,0 +1,27 @@
+export type MenuItem = {
+  id: string;
+  category_id: string;
+  name: string;
+  price: number;
+  description: string | null;
+  image_url: string | null;
+  is_available: boolean;
+};
+
+export type Category = { id: string; name: string; sort_order: number };
+export type OrderStatus = "pending" | "confirmed" | "cooking" | "ready" | "served" | "paid" | "cancelled";
+
+export type Order = {
+  id: string;
+  table_id: string;
+  status: OrderStatus;
+  created_at: string;
+  table?: { number: string | number } | null;
+  order_items?: Array<{
+    id: string;
+    quantity: number;
+    note: string | null;
+    status: OrderStatus;
+    menu_item?: { name: string } | null;
+  }>;
+};
