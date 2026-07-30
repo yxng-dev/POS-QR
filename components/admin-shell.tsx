@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {
-  BarChart3, ChefHat, Grid2X2, History, LayoutGrid, LogOut, Menu,
+  BarChart3, Grid2X2, History, LayoutGrid, LogOut, Menu,
   Printer, Settings, ShieldCheck, UserRound, Utensils,
 } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
@@ -12,7 +12,6 @@ import type { StaffRole } from "@/lib/role-routes";
 const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: StaffRole[] }> = [
   { href: "/pos", label: "POS tại quầy", icon: Grid2X2, roles: ["admin", "waiter", "cashier"] },
   { href: "/admin", label: "Thực đơn", icon: Utensils, roles: ["admin"] },
-  { href: "/kitchen", label: "Sushi bar", icon: ChefHat, roles: ["admin", "kitchen"] },
   { href: "/admin/history", label: "Lịch sử hóa đơn", icon: History, roles: ["admin", "cashier"] },
   { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid, roles: ["admin"] },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3, roles: ["admin"] },
@@ -24,7 +23,6 @@ const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: S
 export function AdminShell({ active, children }: { active: string; children: React.ReactNode }) {
   const allowedByPath: Record<string, StaffRole[]> = {
     "/admin": ["admin"],
-    "/kitchen": ["admin", "kitchen"],
     "/admin/history": ["admin", "cashier"],
     "/admin/tables": ["admin"],
     "/admin/stats": ["admin"],

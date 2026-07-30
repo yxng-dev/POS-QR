@@ -6,7 +6,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import type { StaffProfile } from "@/lib/use-staff-auth";
 
-const roles: StaffProfile["role"][] = ["admin", "kitchen", "waiter", "cashier"];
+const roles: StaffProfile["role"][] = ["admin", "waiter", "cashier"];
 type StaffRow = StaffProfile & { username: string; is_active: boolean };
 
 export default function StaffPage() {

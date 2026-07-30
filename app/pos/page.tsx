@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut, Menu,
   Minus, Plus, Printer, ReceiptText, Search, Settings, ShoppingCart, Sparkles,
@@ -44,7 +44,7 @@ const money = (value: number) =>
 
 export default function PosPage() {
   const { locale } = useI18n();
-  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "waiter", "cashier"]);
+  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "kitchen", "waiter", "cashier"]);
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [tables, setTables] = useState<TableRow[]>([]);
   const [orders, setOrders] = useState<PosOrder[]>([]);
@@ -65,31 +65,71 @@ export default function PosPage() {
   const [splitItemId, setSplitItemId] = useState("");
   const [splitQuantity, setSplitQuantity] = useState(1);
 
-  const load = useCallback(async () => {
-    const [tableResult, orderResult, categoryResult, menuResult] = await Promise.all([
+  const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadOperations = useCallback(async () => {
+    const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,menu_item:menu_items(*))")
+        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type))")
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
-      supabase.from("categories").select("*").order("sort_order"),
-      supabase.from("menu_items").select("*").eq("is_available", true).order("name"),
     ]);
     setTables((tableResult.data ?? []) as TableRow[]);
     setOrders((orderResult.data ?? []) as unknown as PosOrder[]);
+  }, []);
+
+  const loadCatalog = useCallback(async () => {
+    const [categoryResult, menuResult] = await Promise.all([
+      supabase.from("categories").select("*").order("sort_order"),
+      supabase.from("menu_items")
+        .select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type")
+        .eq("is_available", true)
+        .order("name"),
+    ]);
     setCategories((categoryResult.data ?? []) as Category[]);
     setMenu((menuResult.data ?? []) as MenuItem[]);
   }, []);
 
-  useEffect(() => { queueMicrotask(load); }, [load]);
+  const scheduleOperationsRefresh = useCallback(() => {
+    if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
+    operationRefreshTimer.current = setTimeout(loadOperations, 120);
+  }, [loadOperations]);
+
+  const scheduleCatalogRefresh = useCallback(() => {
+    if (catalogRefreshTimer.current) clearTimeout(catalogRefreshTimer.current);
+    catalogRefreshTimer.current = setTimeout(loadCatalog, 180);
+  }, [loadCatalog]);
+
+  const refreshOperationsNow = useCallback(async () => {
+    if (operationRefreshTimer.current) {
+      clearTimeout(operationRefreshTimer.current);
+      operationRefreshTimer.current = null;
+    }
+    await loadOperations();
+  }, [loadOperations]);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadOperations();
+      void loadCatalog();
+    });
+  }, [loadCatalog, loadOperations]);
   useEffect(() => {
     const channel = supabase.channel("pos-core")
-      .on("postgres_changes", { event: "*", schema: "public", table: "restaurant_tables" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, load)
+      .on("postgres_changes", { event: "*", schema: "public", table: "restaurant_tables" }, scheduleOperationsRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, scheduleOperationsRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, scheduleOperationsRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "categories" }, scheduleCatalogRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "menu_items" }, scheduleCatalogRefresh)
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [load]);
+    return () => {
+      if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
+      if (catalogRefreshTimer.current) clearTimeout(catalogRefreshTimer.current);
+      supabase.removeChannel(channel);
+    };
+  }, [scheduleCatalogRefresh, scheduleOperationsRefresh]);
 
   const selectedTable = tables.find(table => table.id === selectedTableId) ?? null;
   const selectedOrder = orders.find(order => order.table_id === selectedTableId) ?? null;
@@ -107,7 +147,6 @@ export default function PosPage() {
   }, [categoryId, locale, menu, query]);
   const total = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const totalQty = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
-  const draftQty = (selectedOrder?.order_items ?? []).filter(item => item.status === "confirmed").reduce((sum, item) => sum + item.quantity, 0);
   const payableTotal = Math.max(0, total - Math.round(total * discount / 100));
   const cashGivenCents = Math.max(0, Math.round(Number(cashGiven || 0) * 100));
 
@@ -137,18 +176,7 @@ export default function PosPage() {
       p_note: note ?? null,
     });
     if (error) setMessage(error.message);
-    await load();
-    setSavingId(null);
-  }
-
-  async function submitKitchen() {
-    if (!selectedOrder || !draftQty) return;
-    setSavingId("submit");
-    setMessage("");
-    const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
-    if (error) setMessage(error.message);
-    else setMessage(tr("Đã gửi món mới tới bếp.", "Neue Gerichte wurden an die Küche gesendet."));
-    await load();
+    await refreshOperationsNow();
     setSavingId(null);
   }
 
@@ -169,7 +197,7 @@ export default function PosPage() {
     }
     setCheckoutOpen(false);
     setMobileCart(false);
-    await load();
+    await refreshOperationsNow();
     window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
     setSelectedTableId(null);
     setSavingId(null);
@@ -195,7 +223,7 @@ export default function PosPage() {
     } else {
       setTableAction(null);
       setSelectedTableId(targetTableId);
-      await load();
+      await refreshOperationsNow();
     }
     setSavingId(null);
   }
@@ -212,7 +240,7 @@ export default function PosPage() {
       setMessage(error.message);
     } else {
       setTableAction(null);
-      await load();
+      await refreshOperationsNow();
     }
     setSavingId(null);
   }
@@ -227,7 +255,7 @@ export default function PosPage() {
     ]);
     const error = orderResult.error ?? itemResult.error;
     if (error) setMessage(error.message);
-    else await load();
+    else await refreshOperationsNow();
     setSavingId(null);
   }
 
@@ -335,14 +363,12 @@ export default function PosPage() {
             {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}
             {selectedOrder?.order_items.map(line => {
               const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
-              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú cho bếp…", "Notiz für die Küche…")} defaultValue={line.note ?? ""} onBlur={event => line.menu_item && event.target.value !== (line.note ?? "") && setQuantity(line.menu_item, line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
+              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú món…", "Notiz zum Gericht…")} defaultValue={line.note ?? ""} onBlur={event => line.menu_item && event.target.value !== (line.note ?? "") && setQuantity(line.menu_item, line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
             })}
           </div>
           {message && <p className="pos-error">{message}</p>}
           <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
-          {draftQty
-            ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới bếp`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
-            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
+          <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}

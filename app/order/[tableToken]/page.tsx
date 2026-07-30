@@ -138,12 +138,12 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
               <div className="cart-row" key={line.item.id}>
                 <div>
                   <h3>{line.item.name}</h3><span className="price">{money(line.item.price * line.quantity)}</span>
-                  <input className="note-input" placeholder={locale === "vi" ? "Ghi chú cho bếp…" : "Hinweis für die Küche…"} value={line.note} onChange={(e) => setCart((current) => current.map((x) => x.item.id === line.item.id ? { ...x, note: e.target.value } : x))} />
+                  <input className="note-input" placeholder={locale === "vi" ? "Ghi chú món…" : "Hinweis zum Gericht…"} value={line.note} onChange={(e) => setCart((current) => current.map((x) => x.item.id === line.item.id ? { ...x, note: e.target.value } : x))} />
                 </div>
                 <div className="qty-control"><button onClick={() => update(line.item.id, -1)}><Minus size={13} /></button><strong>{line.quantity}</strong><button onClick={() => update(line.item.id, 1)}><Plus size={13} /></button></div>
               </div>
             ))}
-            {cart.length > 0 && <><div className="checkout-summary"><span>{locale === "vi" ? "Tạm tính" : "Zwischensumme"}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : (locale === "vi" ? "Gửi đơn đến bếp" : "Bestellung senden")}</button></>}
+            {cart.length > 0 && <><div className="checkout-summary"><span>{locale === "vi" ? "Tạm tính" : "Zwischensumme"}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : (locale === "vi" ? "Gửi đơn" : "Bestellung senden")}</button></>}
           </aside>
         </div>
       )}
