@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut, Minus, Plus,
-  Search, ShoppingCart, Sparkles, UsersRound, Utensils, X,
+  ArrowLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, List, LogOut, Menu,
+  Minus, Plus, Printer, ReceiptText, Search, Settings, ShoppingCart, Sparkles,
+  TrendingUp, UserRound, UsersRound, Utensils, X,
 } from "lucide-react";
+import Link from "next/link";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { useStaffAuth } from "@/lib/use-staff-auth";
@@ -219,6 +221,23 @@ export default function PosPage() {
         <div className="pos-user"><LanguageSwitcher /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
       </header>
       <div className="pos-workspace">
+        <nav className="pos-legacy-rail" aria-label="POS navigation">
+          <button className="pos-rail-menu" onClick={() => setSelectedTableId(null)} title="Menu"><Menu size={23} /></button>
+          <div className="pos-rail-main">
+            <button onClick={() => setSelectedTableId(null)} title="Sơ đồ bàn"><Grid2X2 size={22} /></button>
+            <button className="active" title="Gọi món"><Utensils size={23} /></button>
+            <Link href="/admin/orders" title="Đơn hàng"><List size={22} /></Link>
+            <Link href="/admin/history" title="Lịch sử hóa đơn"><ReceiptText size={21} /></Link>
+            <Link href="/admin/stats" title="Doanh thu"><TrendingUp size={22} /></Link>
+            <Link href="/admin/staff" title="Nhân viên"><UserRound size={22} /></Link>
+            <Link href="/admin/settings" title="Cấu hình"><Settings size={22} /></Link>
+            <Link href="/admin/settings" className="printer-online" title="Máy in"><Printer size={20} /><i /></Link>
+          </div>
+          <div className="pos-rail-foot">
+            <LanguageSwitcher />
+            <button onClick={signOut} title="Đăng xuất"><LogOut size={21} /></button>
+          </div>
+        </nav>
         <section className="pos-menu-panel">
           <div className="pos-menu-tools">
             <div className="pos-search"><Search size={17} /><input placeholder={tr("Tìm món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></div>
