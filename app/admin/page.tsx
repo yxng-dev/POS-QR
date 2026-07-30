@@ -7,6 +7,7 @@ import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import type { Category, MenuItem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
+import { useWorkspaceSession } from "@/components/workspace-frame";
 
 const schema = z.object({
   name: z.string().trim().min(2),
@@ -28,9 +29,11 @@ const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "curren
 
 export default function AdminPage() {
   const { locale } = useI18n();
+  const { cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const [items, setItems] = useState<MenuItem[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const cachedMenuAdmin = cache.get("admin:menu") as { items: MenuItem[]; categories: Category[] } | undefined;
+  const [items, setItems] = useState<MenuItem[]>(cachedMenuAdmin?.items ?? []);
+  const [categories, setCategories] = useState<Category[]>(cachedMenuAdmin?.categories ?? []);
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [form, setForm] = useState<FormState>(blank);
   const [modal, setModal] = useState(false);
@@ -44,9 +47,16 @@ export default function AdminPage() {
       supabase.from("menu_items").select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type").order("name"),
       supabase.from("categories").select("id,name,name_de,sort_order").order("sort_order"),
     ]);
-    if (menuResult.error) setError(menuResult.error.message); else setItems((menuResult.data ?? []) as MenuItem[]);
-    setCategories((categoryResult.data ?? []) as Category[]);
-  }, []);
+    if (menuResult.error) {
+      setError(menuResult.error.message);
+      return;
+    }
+    const itemRows = (menuResult.data ?? []) as MenuItem[];
+    const categoryRows = (categoryResult.data ?? []) as Category[];
+    setItems(itemRows);
+    setCategories(categoryRows);
+    cache.set("admin:menu", { items: itemRows, categories: categoryRows });
+  }, [cache]);
   useEffect(() => { queueMicrotask(load); }, [load]);
 
   const filtered = useMemo(() => {

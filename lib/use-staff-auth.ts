@@ -13,11 +13,13 @@ export type StaffProfile = {
   is_active?: boolean;
 };
 
+let cachedStaffProfile: StaffProfile | null = null;
+
 export function useStaffAuth(allowedRoles?: StaffRole[]) {
   const router = useRouter();
   const allowedKey = allowedRoles?.join(",") ?? "";
-  const [staff, setStaff] = useState<StaffProfile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [staff, setStaff] = useState<StaffProfile | null>(cachedStaffProfile);
+  const [loading, setLoading] = useState(!cachedStaffProfile);
 
   useEffect(() => {
     let active = true;
@@ -42,6 +44,18 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
     }
 
     async function verify() {
+      if (cachedStaffProfile) {
+        if (allowedKey && !allowedKey.split(",").includes(cachedStaffProfile.role)) {
+          router.replace(homeForRole(cachedStaffProfile.role));
+          return;
+        }
+        if (active) {
+          setStaff(cachedStaffProfile);
+          setLoading(false);
+        }
+        return;
+      }
+
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
         router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
@@ -76,6 +90,7 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
         const configured = Number((security?.value as { idle_timeout_minutes?: number } | null)?.idle_timeout_minutes);
         if (Number.isFinite(configured) && configured >= 5) timeoutMinutes = configured;
         if (!window.localStorage.getItem(activityKey)) recordActivity();
+        cachedStaffProfile = profile;
         setStaff(profile);
         setLoading(false);
       }
@@ -93,6 +108,7 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
   }, [router, allowedKey]);
 
   async function signOut() {
+    cachedStaffProfile = null;
     await supabase.auth.signOut();
     window.localStorage.removeItem("humami:last-activity");
     router.replace("/login");

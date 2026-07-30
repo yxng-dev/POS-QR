@@ -5,6 +5,7 @@ import { Check, Plus, QrCode, RotateCcw, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
+import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type TableStatus = "available" | "occupied" | "paying" | "cleaning";
 type TableRow = { id: string; number: string; label: string | null; capacity: number; qr_token: string; status: TableStatus; sort_order: number };
@@ -17,13 +18,19 @@ const statusLabels: Record<TableStatus, string> = {
 };
 
 export default function TablesPage() {
-  const [tables, setTables] = useState<TableRow[]>([]);
+  const { cache } = useWorkspaceSession();
+  const [tables, setTables] = useState<TableRow[]>(() => (cache.get("admin:tables") as TableRow[] | undefined) ?? []);
   const [form, setForm] = useState({ number: "", label: "", capacity: "4" });
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("restaurant_tables").select("*").order("sort_order").order("number");
-    if (error) setMessage(error.message); else setTables((data ?? []) as TableRow[]);
-  }, []);
+    if (error) setMessage(error.message);
+    else {
+      const tableRows = (data ?? []) as TableRow[];
+      setTables(tableRows);
+      cache.set("admin:tables", tableRows);
+    }
+  }, [cache]);
   useEffect(() => { queueMicrotask(load); }, [load]);
 
   async function add() {

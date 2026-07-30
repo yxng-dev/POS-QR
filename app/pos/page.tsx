@@ -2,14 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut, Menu,
-  Minus, Plus, Printer, ReceiptText, Search, Settings, ShoppingCart, Sparkles,
-  Split, TrendingUp, UserRound, UsersRound, Utensils, X,
+  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut,
+  Minus, Plus, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
 } from "lucide-react";
-import Link from "next/link";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
-import { useStaffAuth } from "@/lib/use-staff-auth";
+import { useWorkspaceSession } from "@/components/workspace-frame";
 import type { Category, MenuItem, OrderStatus } from "@/lib/types";
 
 type TableStatus = "available" | "occupied" | "paying" | "cleaning";
@@ -44,12 +42,14 @@ const money = (value: number) =>
 
 export default function PosPage() {
   const { locale } = useI18n();
-  const { staff, loading: authLoading, signOut } = useStaffAuth(["admin", "kitchen", "waiter", "cashier"]);
+  const { staff, signOut, cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const [tables, setTables] = useState<TableRow[]>([]);
-  const [orders, setOrders] = useState<PosOrder[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [menu, setMenu] = useState<MenuItem[]>([]);
+  const cachedOperations = cache.get("pos:operations") as { tables: TableRow[]; orders: PosOrder[] } | undefined;
+  const cachedCatalog = cache.get("pos:catalog") as { categories: Category[]; menu: MenuItem[] } | undefined;
+  const [tables, setTables] = useState<TableRow[]>(cachedOperations?.tables ?? []);
+  const [orders, setOrders] = useState<PosOrder[]>(cachedOperations?.orders ?? []);
+  const [categories, setCategories] = useState<Category[]>(cachedCatalog?.categories ?? []);
+  const [menu, setMenu] = useState<MenuItem[]>(cachedCatalog?.menu ?? []);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState("all");
   const [query, setQuery] = useState("");
@@ -86,6 +86,7 @@ export default function PosPage() {
     const orderRows = (orderResult.data ?? []) as unknown as PosOrder[];
     setTables(tableRows);
     setOrders(orderRows);
+    cache.set("pos:operations", { tables: tableRows, orders: orderRows });
     if (!initialTableResolved.current && tableRows.length) {
       initialTableResolved.current = true;
       const storedTableId = window.localStorage.getItem("humami-pos-table");
@@ -93,7 +94,7 @@ export default function PosPage() {
       const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
       selectTable((storedTable ?? occupiedTable ?? tableRows[0]).id);
     }
-  }, [selectTable]);
+  }, [cache, selectTable]);
 
   const loadCatalog = useCallback(async () => {
     const [categoryResult, menuResult] = await Promise.all([
@@ -103,9 +104,12 @@ export default function PosPage() {
         .eq("is_available", true)
         .order("name"),
     ]);
-    setCategories((categoryResult.data ?? []) as Category[]);
-    setMenu((menuResult.data ?? []) as MenuItem[]);
-  }, []);
+    const categoryRows = (categoryResult.data ?? []) as Category[];
+    const menuRows = (menuResult.data ?? []) as MenuItem[];
+    setCategories(categoryRows);
+    setMenu(menuRows);
+    cache.set("pos:catalog", { categories: categoryRows, menu: menuRows });
+  }, [cache]);
 
   const scheduleOperationsRefresh = useCallback(() => {
     if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
@@ -280,8 +284,6 @@ export default function PosPage() {
     return { order, quantity, amount };
   }
 
-  if (authLoading) return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
-
   if (!selectedTable) {
     const available = tables.filter(table => table.status === "available").length;
     const occupied = tables.filter(table => table.status === "occupied").length;
@@ -323,22 +325,6 @@ export default function PosPage() {
         <div className="pos-user"><LanguageSwitcher /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
       </header>
       <div className="pos-workspace">
-        <nav className="pos-legacy-rail" aria-label="POS navigation">
-          <button className="pos-rail-menu" onClick={() => setSelectedTableId(null)} title="Menu"><Menu size={23} /></button>
-          <div className="pos-rail-main">
-            <button onClick={() => setSelectedTableId(null)} title="Sơ đồ bàn"><Grid2X2 size={22} /></button>
-            <button className="active" title="Gọi món"><Utensils size={23} /></button>
-            <Link href="/admin/history" title="Lịch sử hóa đơn"><ReceiptText size={21} /></Link>
-            <Link href="/admin/stats" title="Doanh thu"><TrendingUp size={22} /></Link>
-            <Link href="/admin/staff" title="Nhân viên"><UserRound size={22} /></Link>
-            <Link href="/admin/settings" title="Cấu hình"><Settings size={22} /></Link>
-            <Link href="/admin/settings" className="printer-online" title="Máy in"><Printer size={20} /><i /></Link>
-          </div>
-          <div className="pos-rail-foot">
-            <LanguageSwitcher />
-            <button onClick={signOut} title="Đăng xuất"><LogOut size={21} /></button>
-          </div>
-        </nav>
         <section className="pos-menu-panel">
           <div className="pos-menu-tools">
             <div className="pos-search"><Search size={17} /><input placeholder={tr("Tìm món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></div>

@@ -5,6 +5,7 @@ import { CreditCard, ReceiptText, TrendingUp, WalletCards } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
+import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type RangeKey = "today" | "week" | "month" | "year";
 type InvoiceRow = {
@@ -27,9 +28,10 @@ function startFor(range: RangeKey) {
 
 export default function StatsPage() {
   const { locale } = useI18n();
+  const { cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [range, setRange] = useState<RangeKey>("today");
-  const [rows, setRows] = useState<InvoiceRow[]>([]);
+  const [rows, setRows] = useState<InvoiceRow[]>(() => (cache.get("stats:today") as InvoiceRow[] | undefined) ?? []);
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
@@ -38,8 +40,13 @@ export default function StatsPage() {
       .gte("paid_at", startFor(range).toISOString())
       .order("paid_at");
     if (error) setMessage(error.message);
-    else { setRows((data ?? []) as unknown as InvoiceRow[]); setMessage(""); }
-  }, [range]);
+    else {
+      const invoiceRows = (data ?? []) as unknown as InvoiceRow[];
+      setRows(invoiceRows);
+      cache.set(`stats:${range}`, invoiceRows);
+      setMessage("");
+    }
+  }, [cache, range]);
   useEffect(() => { queueMicrotask(load); }, [load]);
 
   const report = useMemo(() => {
@@ -67,6 +74,10 @@ export default function StatsPage() {
     };
   }, [range, rows]);
   const maxBucket = Math.max(...report.buckets.map(bucket => bucket.value), 1);
+  function changeRange(value: RangeKey) {
+    setRange(value);
+    setRows((cache.get(`stats:${value}`) as InvoiceRow[] | undefined) ?? []);
+  }
 
   const cards = [
     { label: tr("Doanh thu", "Umsatz"), value: money(report.revenue), icon: TrendingUp },
@@ -75,7 +86,7 @@ export default function StatsPage() {
     { label: tr("Thẻ", "Karte"), value: money(report.card), icon: CreditCard },
   ];
   return <AdminShell active="/admin/stats">
-    <div className="admin-head"><div><p className="section-kicker">Revenue dashboard</p><h1 className="page-title">{tr("Doanh thu.", "Umsatz.")}</h1><p className="muted">{tr("Trung bình", "Durchschnitt")} {money(report.average)} / {tr("hóa đơn", "Rechnung")}</p></div><div className="report-range">{(["today", "week", "month", "year"] as RangeKey[]).map(value => <button className={range === value ? "active" : ""} key={value} onClick={() => setRange(value)}>{value === "today" ? tr("Hôm nay", "Heute") : value === "week" ? "7 Tage" : value === "month" ? tr("Tháng", "Monat") : tr("Năm", "Jahr")}</button>)}</div></div>
+    <div className="admin-head"><div><p className="section-kicker">Revenue dashboard</p><h1 className="page-title">{tr("Doanh thu.", "Umsatz.")}</h1><p className="muted">{tr("Trung bình", "Durchschnitt")} {money(report.average)} / {tr("hóa đơn", "Rechnung")}</p></div><div className="report-range">{(["today", "week", "month", "year"] as RangeKey[]).map(value => <button className={range === value ? "active" : ""} key={value} onClick={() => changeRange(value)}>{value === "today" ? tr("Hôm nay", "Heute") : value === "week" ? "7 Tage" : value === "month" ? tr("Tháng", "Monat") : tr("Năm", "Jahr")}</button>)}</div></div>
     {message && <p className="order-note">{message}</p>}
     <div className="stats-dashboard">{cards.map(({ label, value, icon: Icon }) => <article className="stat-panel" key={label}><Icon size={20} /><span>{label}</span><strong>{value}</strong></article>)}</div>
     <div className="report-grid">

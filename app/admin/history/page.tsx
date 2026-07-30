@@ -5,6 +5,7 @@ import { Banknote, CalendarDays, CreditCard, Download, MessageCircle, Printer, R
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
+import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type InvoiceItem = {
   id: string;
@@ -36,10 +37,12 @@ const money = (value: number) =>
 
 export default function HistoryPage() {
   const { locale } = useI18n();
+  const { cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const initialDate = new Date().toISOString().slice(0, 10);
+  const [date, setDate] = useState(initialDate);
+  const [invoices, setInvoices] = useState<Invoice[]>(() => (cache.get(`history:${initialDate}`) as Invoice[] | undefined) ?? []);
   const [selected, setSelected] = useState<Invoice | null>(null);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
 
@@ -53,9 +56,11 @@ export default function HistoryPage() {
     if (error) setMessage(error.message);
     else {
       setMessage("");
-      setInvoices((data ?? []) as unknown as Invoice[]);
+      const invoiceRows = (data ?? []) as unknown as Invoice[];
+      setInvoices(invoiceRows);
+      cache.set(`history:${date}`, invoiceRows);
     }
-  }, [date]);
+  }, [cache, date]);
 
   useEffect(() => { queueMicrotask(load); }, [load]);
 
