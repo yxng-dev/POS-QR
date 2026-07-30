@@ -97,6 +97,7 @@ export default function PosPage() {
   }, [categoryId, locale, menu, query]);
   const total = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const totalQty = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+  const draftQty = (selectedOrder?.order_items ?? []).filter(item => item.status === "confirmed").reduce((sum, item) => sum + item.quantity, 0);
 
   async function ensureOrder() {
     if (!selectedTableId) return null;
@@ -124,6 +125,17 @@ export default function PosPage() {
       p_note: note ?? null,
     });
     if (error) setMessage(error.message);
+    await load();
+    setSavingId(null);
+  }
+
+  async function submitKitchen() {
+    if (!selectedOrder || !draftQty) return;
+    setSavingId("submit");
+    setMessage("");
+    const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
+    if (error) setMessage(error.message);
+    else setMessage(tr("Đã gửi món mới tới bếp.", "Neue Gerichte wurden an die Küche gesendet."));
     await load();
     setSavingId(null);
   }
@@ -216,7 +228,7 @@ export default function PosPage() {
           </div>
           {message && <p className="pos-error">{message}</p>}
           <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
-          <button className="pos-pay-button" disabled={!totalQty}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
+          <button className="pos-pay-button" disabled={!draftQty || savingId === "submit"} onClick={submitKitchen}><CircleDollarSign size={18} />{draftQty ? tr(`Gửi ${draftQty} món tới bếp`, `${draftQty} Gerichte senden`) : tr("Đã gửi bếp", "An Küche gesendet")}<span>{money(total)}</span></button>
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
