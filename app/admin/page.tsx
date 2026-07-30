@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BarChart3, ChefHat, ImageUp, LayoutGrid, LogOut, Pencil, Plus, ReceiptText, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { BarChart3, ChefHat, History, ImageUp, LayoutGrid, LogOut, Pencil, Plus, ReceiptText, Trash2, Users, UtensilsCrossed, X } from "lucide-react";
 import { z } from "zod";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
@@ -93,8 +93,10 @@ export default function AdminPage() {
           <Link className="active" href="/admin"><UtensilsCrossed size={16} /> Thực đơn</Link>
           <Link href="/kitchen"><ChefHat size={16} /> Màn hình bếp</Link>
           <Link href="/admin/orders"><ReceiptText size={16} /> Đơn hàng</Link>
+          <Link href="/admin/history"><History size={16} /> Lịch sử hóa đơn</Link>
           <Link href="/admin/tables"><LayoutGrid size={16} /> Bàn & QR</Link>
           <Link href="/admin/stats"><BarChart3 size={16} /> Doanh thu</Link>
+          <Link href="/admin/staff"><Users size={16} /> Nhân viên</Link>
         </aside>
         <section className="admin-content">
           <div className="admin-head">

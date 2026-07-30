@@ -137,6 +137,8 @@ a { color: inherit; text-decoration: none; }
 .management-card { position: relative; background: white; border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
 .management-card h2 { font-family: var(--font-serif); font-size: 32px; margin: 0; }
 .payment-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.transfer-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+.mini-action { border: 0; background: transparent; color: var(--coral); display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 10px; }
 .table-card { display: grid; justify-items: center; gap: 16px; text-align: center; }
 .table-card .danger { position: absolute; right: 12px; top: 12px; color: #a4483b; }
 .compact-input { width: 110px; }
@@ -144,6 +146,25 @@ a { color: inherit; text-decoration: none; }
 .stat-panel { background: white; border: 1px solid var(--line); border-radius: 20px; padding: 22px; color: var(--coral); }
 .stat-panel span { display: block; color: #817a73; font-size: 11px; margin: 25px 0 7px; text-transform: uppercase; letter-spacing: .08em; }
 .stat-panel strong { color: var(--ink); font-family: var(--font-serif); font-size: 34px; }
+.date-filter { display: flex; align-items: center; gap: 8px; background: white; border: 1px solid var(--line); border-radius: 999px; padding: 10px 14px; }
+.date-filter input { border: 0; outline: 0; background: transparent; }
+.invoice-detail { max-height: 88vh; overflow-y: auto; }
+.invoice-meta { display: flex; justify-content: space-between; padding: 13px 0; margin-bottom: 12px; border-block: 1px solid var(--line); color: #817a73; font-size: 11px; }
+.invoice-detail small { display: block; color: var(--coral); margin-top: 4px; }
+.invite-form { margin-bottom: 20px; }
+.invite-form h2 { font-size: 28px; }
+.invite-button { align-self: end; }
+.staff-table { margin-bottom: 20px; }
+.staff-avatar { width: 38px; height: 38px; border-radius: 50%; background: #f0e9df; display: grid; place-items: center; }
+.danger { color: #a4483b; }
+.pending-invites { margin-top: 28px; }
+.pending-invites h3 { font-family: var(--font-serif); font-size: 27px; }
+.invite-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }
+.invite-row span, .invite-row small { display: block; }
+.invite-row small { color: #817a73; margin-top: 4px; }
+.compact-hero { padding-bottom: 30px; }
+.compact-hero h1 { font-size: clamp(48px, 7vw, 82px); }
+.invite-signup { box-shadow: none; border: 1px solid var(--line); }
 
 @media (max-width: 900px) {
   .portal-grid, .food-grid, .admin-card-grid, .table-card-grid { grid-template-columns: 1fr 1fr; }

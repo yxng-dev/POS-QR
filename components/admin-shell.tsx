@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { BarChart3, ChefHat, LayoutGrid, LogOut, ReceiptText, UtensilsCrossed } from "lucide-react";
+import { BarChart3, ChefHat, History, LayoutGrid, LogOut, ReceiptText, Users, UtensilsCrossed } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth } from "@/lib/use-staff-auth";
 
@@ -9,8 +9,10 @@ const links = [
   { href: "/admin", label: "Thực đơn", icon: UtensilsCrossed },
   { href: "/kitchen", label: "Sushi bar", icon: ChefHat },
   { href: "/admin/orders", label: "Đơn hàng", icon: ReceiptText },
+  { href: "/admin/history", label: "Lịch sử hóa đơn", icon: History },
   { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3 },
+  { href: "/admin/staff", label: "Nhân viên", icon: Users },
 ];
 
 export function AdminShell({ active, children }: { active: string; children: React.ReactNode }) {
