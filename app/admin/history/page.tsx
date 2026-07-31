@@ -13,6 +13,9 @@ type InvoiceItem = {
   item_name_de: string | null;
   quantity: number;
   unit_price: number;
+  original_unit_price: number | null;
+  item_discount_percent: number;
+  item_discount_amount: number;
   note: string | null;
   line_total: number;
 };
@@ -135,7 +138,7 @@ export default function HistoryPage() {
         {selected ? <>
           <header><div><p>RECHNUNG · #HD-{selected.invoice_number}</p><h2>{tr("Bàn", "Tisch")} {selected.table?.label || selected.table?.number}</h2></div><button onClick={() => setSelected(null)}><X size={18} /></button></header>
           <div className="invoice-hero-meta"><span>{new Date(selected.paid_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN")}</span><span><UserRound size={13} /> {selected.creator?.name || "—"}</span><span>{selected.payment_method === "cash" ? <Banknote size={13} /> : <CreditCard size={13} />} {selected.payment_method}</span></div>
-          <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{money(item.unit_price)}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
+          <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{item.item_discount_percent > 0 && <del>{money(item.original_unit_price ?? item.unit_price)}</del>}{money(item.unit_price)}{item.item_discount_percent > 0 && <em>−{item.item_discount_percent}%</em>}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
           <div className="invoice-calculation">
             <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(selected.subtotal)}</b></span>
             <span>{tr("Giảm giá", "Rabatt")} ({selected.discount_percent}%)<b>− {money(selected.discount_amount)}</b></span>

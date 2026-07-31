@@ -6,7 +6,10 @@ import PDFDocument from "pdfkit";
 
 export const runtime = "nodejs";
 
-type InvoiceItem = { item_name: string; quantity: number; unit_price: number; note: string | null; line_total: number };
+type InvoiceItem = {
+  item_name: string; quantity: number; unit_price: number; original_unit_price: number | null;
+  item_discount_percent: number; item_discount_amount: number; note: string | null; line_total: number;
+};
 type Invoice = {
   id: string; invoice_number: number; subtotal: number; discount_amount: number; total: number;
   payment_method: string; cash_given: number; change_due: number; paid_at: string;
@@ -71,6 +74,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const y = doc.y;
     doc.font("HumamiBold").fontSize(8).text(`${item.quantity} × ${item.item_name}`, 18, y, { width: 135 });
     doc.font("Humami").text(money(item.line_total), 153, y, { width: 56, align: "right" });
+    if (item.item_discount_percent > 0) {
+      doc.fontSize(7).fillColor("#666").text(
+        `${money(item.original_unit_price ?? item.unit_price)} · Rabatt −${item.item_discount_percent}%`,
+        30, doc.y, { width: 120 },
+      ).fillColor("#000");
+    }
     if (item.note) doc.fontSize(7).fillColor("#666").text(item.note, 30, doc.y, { width: 120 }).fillColor("#000");
     doc.moveDown(.4);
   }

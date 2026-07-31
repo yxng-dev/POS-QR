@@ -35,9 +35,9 @@ export async function POST(request: NextRequest) {
     `🪑 Bàn: ${invoice.table?.label || invoice.table?.number || "-"}`,
     `🕒 ${new Date(invoice.paid_at).toLocaleString("de-DE")}`,
     `👤 Nhân viên: ${staff.name}`, separator,
-    ...invoice.invoice_items.flatMap((item: { item_name: string; quantity: number; unit_price: number; line_total: number }) => [
+    ...invoice.invoice_items.flatMap((item: { item_name: string; quantity: number; unit_price: number; item_discount_percent?: number; line_total: number }) => [
       `${item.quantity} × ${item.item_name}`,
-      `   ${money(item.unit_price)} = ${money(item.line_total)}`,
+      `   ${money(item.unit_price)}${item.item_discount_percent ? ` (-${item.item_discount_percent}%)` : ""} = ${money(item.line_total)}`,
     ]),
     separator,
     `Tạm tính: ${money(invoice.subtotal)}`,

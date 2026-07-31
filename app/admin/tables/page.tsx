@@ -6,18 +6,20 @@ import { QRCodeSVG } from "qrcode.react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useWorkspaceSession } from "@/components/workspace-frame";
+import { useI18n } from "@/lib/i18n";
 
 type TableStatus = "available" | "occupied" | "paying" | "cleaning";
 type TableRow = { id: string; number: string; label: string | null; capacity: number; qr_token: string; status: TableStatus; sort_order: number };
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://qrcode-pos-eta.vercel.app";
-const statusLabels: Record<TableStatus, string> = {
-  available: "Trống",
-  occupied: "Đang phục vụ",
-  paying: "Chờ thanh toán",
-  cleaning: "Cần dọn",
-};
-
 export default function TablesPage() {
+  const { locale } = useI18n();
+  const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
+  const statusLabels: Record<TableStatus, string> = {
+    available: tr("Trống", "Frei"),
+    occupied: tr("Đang phục vụ", "Besetzt"),
+    paying: tr("Chờ thanh toán", "Zahlung"),
+    cleaning: tr("Cần dọn", "Reinigung"),
+  };
   const { cache } = useWorkspaceSession();
   const [tables, setTables] = useState<TableRow[]>(() => (cache.get("admin:tables") as TableRow[] | undefined) ?? []);
   const [form, setForm] = useState({ number: "", label: "", capacity: "4" });
@@ -58,8 +60,8 @@ export default function TablesPage() {
   }
 
   return <AdminShell active="/admin/tables">
-    <div className="admin-head"><div><p className="section-kicker">Table map</p><h1 className="page-title">Bàn & QR.</h1><p className="muted">{tables.length} bàn trong hệ thống</p></div></div>
-    <section className="management-card table-create-row"><input className="form-input" value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} placeholder="Số bàn" /><input className="form-input" value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} placeholder="Nhãn / khu vực" /><input className="form-input" type="number" min="1" value={form.capacity} onChange={event => setForm({ ...form, capacity: event.target.value })} placeholder="Sức chứa" /><button className="primary-btn" onClick={add}><Plus size={15} /> Thêm bàn</button></section>
+    <div className="admin-head"><div><p className="section-kicker">Table map</p><h1 className="page-title">{tr("Bàn & QR.", "Tische & QR.")}</h1><p className="muted">{tables.length} {tr("bàn trong hệ thống", "Tische im System")}</p></div></div>
+    <section className="management-card table-create-row"><input className="form-input" value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} placeholder={tr("Số bàn", "Tischnummer")} /><input className="form-input" value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} placeholder={tr("Nhãn / khu vực", "Label / Bereich")} /><input className="form-input" type="number" min="1" value={form.capacity} onChange={event => setForm({ ...form, capacity: event.target.value })} placeholder={tr("Sức chứa", "Kapazität")} /><button className="primary-btn" onClick={add}><Plus size={15} />{tr("Thêm bàn", "Tisch hinzufügen")}</button></section>
     {message && <p className="order-note">{message}</p>}
     <div className="table-card-grid">{tables.map(table => {
       const url = `${siteUrl}/order/${table.qr_token}`;

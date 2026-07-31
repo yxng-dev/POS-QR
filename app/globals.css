@@ -205,6 +205,26 @@ a { color: inherit; text-decoration: none; }
 .printer-list small { color: #8f8880; font-size: 8px; margin-top: 3px; }
 .printer-list i { color: #4e895c; font-size: 8px; font-style: normal; font-weight: 800; }
 .printer-list button { width: 34px; height: 34px; border: 1px solid #efd7d0; border-radius: 9px; background: #fff5f2; color: #b94c36; display: grid; place-items: center; cursor: pointer; }
+.printer-list .printer-state { width: auto; min-width: 56px; padding: 0 9px; border-color: #ddd7dc; background: #f4f1f4; color: #8c8388; font-size: 8px; font-weight: 900; }
+.printer-list .printer-state.online { border-color: #cfe5d4; background: #eef8f0; color: #438454; }
+.kitchen-category-list { display: grid; gap: 8px; }
+.kitchen-category-list > div { display: grid; grid-template-columns: 110px 1fr 1fr 110px 38px; gap: 7px; align-items: center; }
+.kitchen-category-list input, .kitchen-category-list select { min-width: 0; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #faf8f4; padding: 0 10px; outline: 0; }
+.kitchen-category-list button { width: 36px; height: 36px; border: 1px solid #efd7d0; border-radius: 9px; background: #fff5f2; color: #b94c36; display: grid; place-items: center; cursor: pointer; }
+.settings-inline-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.print-jobs-head { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 10px; }
+.print-jobs-head h3 { margin: 0; font-size: 14px; }
+.print-job-list { display: grid; gap: 6px; }
+.print-job-list > div { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 9px 0; }
+.print-job-list i { border-radius: 999px; background: #f1eef1; color: #857a81; padding: 5px 7px; text-align: center; font-size: 8px; font-style: normal; font-weight: 900; text-transform: uppercase; }
+.print-job-list i.done { background: #edf7ef; color: #438454; }
+.print-job-list i.failed { background: #fff0ed; color: #b94c36; }
+.print-job-list i.processing { background: #fff6e7; color: #a66a1c; }
+.print-job-list p { margin: 0; min-width: 0; }
+.print-job-list b, .print-job-list small { display: block; }
+.print-job-list b { font-size: 9px; text-transform: uppercase; }
+.print-job-list small { overflow: hidden; color: #92888e; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
+.print-job-list button { border: 0; border-radius: 8px; background: #f45108; color: #fff; padding: 7px 9px; font-size: 8px; font-weight: 800; cursor: pointer; }
 .invoice-output-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 15px; }
 .invoice-print-button, .invoice-zalo-button { min-height: 47px; border: 0; border-radius: 11px; color: white; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; cursor: pointer; }
 .invoice-print-button { background: var(--ink); }
@@ -244,7 +264,9 @@ a { color: inherit; text-decoration: none; }
 .invoice-snapshot-items span { min-width: 0; }
 .invoice-snapshot-items b { display: block; font-size: 11px; }
 .invoice-snapshot-items small { display: block; color: var(--coral); font-size: 9px; margin-top: 3px; }
-.invoice-snapshot-items i { display: block; color: #969087; font-size: 9px; font-style: normal; margin-top: 4px; }
+.invoice-snapshot-items i { display: flex; align-items: center; gap: 6px; color: #969087; font-size: 9px; font-style: normal; margin-top: 4px; }
+.invoice-snapshot-items i del { color: #aaa1a6; }
+.invoice-snapshot-items i em { border-radius: 999px; background: #fff0e7; color: #f45108; padding: 2px 5px; font-size: 8px; font-style: normal; font-weight: 800; }
 .invoice-snapshot-items strong { font-family: var(--font-serif); font-size: 16px; white-space: nowrap; }
 .invoice-calculation { margin-top: 20px; border-radius: 15px; background: #f3efe9; padding: 17px; display: grid; gap: 10px; }
 .invoice-calculation span, .invoice-calculation strong { display: flex; justify-content: space-between; color: #817a72; font-size: 10px; }
@@ -891,6 +913,7 @@ a { color: inherit; text-decoration: none; }
   .table-create-row { grid-template-columns: 1fr 1fr; }
   .settings-tabs { display: flex; overflow-x: auto; }
   .settings-tabs button { min-width: max-content; }
+  .kitchen-category-list > div { grid-template-columns: 1fr 1fr; padding: 10px; border: 1px solid var(--line); border-radius: 13px; }
 }
 @media (max-width: 620px) {
   .landing-shell { padding-inline: 20px; }
