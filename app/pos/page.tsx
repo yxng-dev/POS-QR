@@ -507,7 +507,7 @@ export default function PosPage() {
     const occupied = tables.filter(table => table.status === "occupied").length;
     const paying = tables.filter(table => table.status === "paying" || table.status === "cleaning").length;
     return (
-      <main className="pos-shell">
+      <main className="pos-shell pos-floor-shell">
         <header className="pos-topbar">
           <div><span className="pos-brand">HUMAMI</span><span className="pos-mode">POINT OF SALE</span></div>
           <div className="pos-user"><LanguageSwitcher /><span>{staff?.name} · {staff?.role}</span><button onClick={signOut}><LogOut size={16} /></button></div>

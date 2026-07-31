@@ -329,6 +329,127 @@ a { color: inherit; text-decoration: none; }
 .pos-busy-table { display: grid; gap: 8px; }
 .pos-busy-table small { color: #817b73; display: flex; align-items: center; gap: 6px; }
 .pos-busy-table b { font-family: var(--font-serif); font-size: 26px; }
+
+/* Floor map — use the same soft violet, white and orange language as the POS. */
+.pos-floor-shell {
+  min-height: 100%;
+  background: #f4f0f5;
+  color: #171313;
+  overflow-y: auto;
+}
+.pos-floor-shell .pos-topbar {
+  min-height: 76px;
+  padding: 0 clamp(22px, 3vw, 42px);
+  background: rgba(255,255,255,.82);
+  color: #51392d;
+  border-bottom: 1px solid #e5dfe6;
+  box-shadow: none;
+  backdrop-filter: blur(14px);
+}
+.pos-floor-shell .pos-brand {
+  color: #171313;
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: .09em;
+}
+.pos-floor-shell .pos-mode {
+  color: #a0969d;
+  border-color: #ddd5dc;
+}
+.pos-floor-shell .pos-user > span { color: #6c6268; }
+.pos-floor-shell .pos-user > button {
+  border-color: #e4dde3;
+  background: #fff;
+  color: #51392d;
+}
+.pos-floor-shell .pos-table-page {
+  max-width: 1540px;
+  padding: clamp(28px, 3.5vw, 48px);
+}
+.pos-floor-shell .pos-page-head {
+  align-items: center;
+  margin-bottom: 26px;
+}
+.pos-floor-shell .pos-page-head h1 {
+  font-family: var(--font-sans);
+  font-size: clamp(32px, 4vw, 50px);
+  font-weight: 900;
+  letter-spacing: -.045em;
+  line-height: 1;
+}
+.pos-floor-shell .section-kicker {
+  margin-bottom: 9px;
+  color: #f45108;
+}
+.pos-floor-shell .pos-table-stats {
+  padding: 6px;
+  border: 0;
+  border-radius: 18px;
+  background: rgba(255,255,255,.9);
+  box-shadow: 0 10px 28px rgba(76,55,67,.06);
+}
+.pos-floor-shell .pos-table-stats span {
+  min-width: 88px;
+  padding: 8px 15px;
+  border-color: #eee8ed;
+  color: #9a8f95;
+}
+.pos-floor-shell .pos-table-stats b {
+  color: #171313;
+  font-family: var(--font-sans);
+  font-size: 22px;
+  font-weight: 900;
+}
+.pos-floor-shell .pos-table-grid { gap: 15px; }
+.pos-floor-shell .pos-table-tile {
+  min-height: 184px;
+  padding: 20px;
+  border: 0;
+  border-radius: 22px;
+  background: rgba(255,255,255,.9);
+  box-shadow: 0 8px 24px rgba(76,55,67,.045);
+}
+.pos-floor-shell .pos-table-tile:hover {
+  border-color: transparent;
+  box-shadow: 0 16px 34px rgba(76,55,67,.1);
+}
+.pos-floor-shell .pos-table-tile.occupied {
+  border: 0;
+  background: #fff;
+  box-shadow: inset 4px 0 #f45108, 0 12px 30px rgba(244,81,8,.09);
+}
+.pos-floor-shell .pos-table-tile.paying,
+.pos-floor-shell .pos-table-tile.cleaning {
+  border: 0;
+  background: #fff3ec;
+}
+.pos-floor-shell .pos-table-tile-head strong {
+  color: #b2a8ae;
+  font-family: var(--font-sans);
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: -.04em;
+}
+.pos-floor-shell .pos-table-tile.occupied .pos-table-tile-head strong { color: #f45108; }
+.pos-floor-shell .pos-table-tile-head span {
+  background: #f1edf1;
+  color: #8f848a;
+}
+.pos-floor-shell .pos-table-tile.occupied .pos-table-tile-head span {
+  background: #fff0e7;
+  color: #f45108;
+}
+.pos-floor-shell .pos-empty-table { color: #9e9499; }
+.pos-floor-shell .pos-empty-table i {
+  border-color: #ded6dd;
+  background: #faf7fa;
+  color: #8f848a;
+}
+.pos-floor-shell .pos-busy-table b {
+  color: #f45108;
+  font-family: var(--font-sans);
+  font-weight: 900;
+}
 .pos-order-title { display: flex; align-items: center; gap: 13px; }
 .pos-order-title span { display: grid; gap: 2px; }
 .pos-order-title small { color: #8d877f; font-size: 8px; letter-spacing: .12em; text-transform: uppercase; }
