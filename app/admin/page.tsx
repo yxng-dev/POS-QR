@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ImageUp, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { FolderCog, ImageUp, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { z } from "zod";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
@@ -41,6 +41,9 @@ export default function AdminPage() {
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState("");
   const [type, setType] = useState("ALL");
+  const [categoryModal, setCategoryModal] = useState(false);
+  const [categoryEditing, setCategoryEditing] = useState<Category | null>(null);
+  const [categoryForm, setCategoryForm] = useState({ name: "", name_de: "", sort_order: 0 });
 
   const load = useCallback(async () => {
     const [menuResult, categoryResult] = await Promise.all([
@@ -116,8 +119,40 @@ export default function AdminPage() {
     setUploading(false);
   }
 
+  function openCategory(category?: Category) {
+    setCategoryEditing(category ?? null);
+    setCategoryForm(category
+      ? { name: category.name, name_de: category.name_de ?? "", sort_order: category.sort_order }
+      : { name: "", name_de: "", sort_order: categories.length });
+    setError("");
+    setCategoryModal(true);
+  }
+
+  async function saveCategory() {
+    if (categoryForm.name.trim().length < 2) {
+      setError(tr("Tên danh mục cần ít nhất 2 ký tự.", "Der Kategoriename benötigt mindestens 2 Zeichen."));
+      return;
+    }
+    const payload = { name: categoryForm.name.trim(), name_de: categoryForm.name_de.trim() || null, sort_order: categoryForm.sort_order };
+    const result = categoryEditing
+      ? await supabase.from("categories").update(payload).eq("id", categoryEditing.id)
+      : await supabase.from("categories").insert(payload);
+    if (result.error) setError(result.error.message);
+    else { setCategoryModal(false); await load(); }
+  }
+
+  async function removeCategory(category: Category) {
+    if (items.some(item => item.category_id === category.id)) {
+      setError(tr("Hãy chuyển các món sang danh mục khác trước khi xóa.", "Bitte verschieben Sie zuerst alle Gerichte in eine andere Kategorie."));
+      return;
+    }
+    if (!window.confirm(tr(`Xóa danh mục ${category.name}?`, `Kategorie ${category.name} löschen?`))) return;
+    const { error } = await supabase.from("categories").delete().eq("id", category.id);
+    if (error) setError(error.message); else await load();
+  }
+
   return <AdminShell active="/admin">
-    <div className="admin-head"><div><p className="section-kicker">Menu management</p><h1 className="page-title">{tr("Món ăn & đồ uống.", "Speisen & Getränke.")}</h1><p className="muted">{items.length} {tr("món trong", "Gerichte in")} {categories.length} {tr("danh mục", "Kategorien")}</p></div><button className="primary-btn" onClick={() => open()}><Plus size={16} />{tr("Thêm món", "Gericht hinzufügen")}</button></div>
+    <div className="admin-head"><div><p className="section-kicker">Menu management</p><h1 className="page-title">{tr("Món ăn & đồ uống.", "Speisen & Getränke.")}</h1><p className="muted">{items.length} {tr("món trong", "Gerichte in")} {categories.length} {tr("danh mục", "Kategorien")}</p></div><div className="admin-head-actions"><button className="secondary-btn" onClick={() => openCategory()}><FolderCog size={16} />{tr("Danh mục", "Kategorien")}</button><button className="primary-btn" onClick={() => open()}><Plus size={16} />{tr("Thêm món", "Gericht hinzufügen")}</button></div></div>
     <div className="menu-admin-tools"><label><Search size={15} /><input placeholder={tr("Tìm tên món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></label><div>{["ALL", "COMBO", "FOOD", "DRINK"].map(value => <button className={type === value ? "active" : ""} key={value} onClick={() => setType(value)}>{value}</button>)}</div></div>
     {error && <p className="order-note">{error}</p>}
     <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>Type</th><th>{tr("Danh mục", "Kategorie")}</th><th>{tr("Giá", "Preis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td><b>{item.item_type}</b></td><td>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td><strong>{money(item.price)}</strong></td><td><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td><div className="nav-actions"><button className="icon-btn" onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
@@ -128,5 +163,11 @@ export default function AdminPage() {
       <label className="form-group">Mô tả (VI)<textarea className="form-input" rows={3} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label><label className="form-group">Beschreibung (DE)<textarea className="form-input" rows={3} value={form.description_de} onChange={event => setForm({ ...form, description_de: event.target.value })} /></label>
       <label className="form-group wide">Image URL<input className="form-input" value={form.image_url} onChange={event => setForm({ ...form, image_url: event.target.value })} /></label><label className="secondary-btn"><ImageUp size={15} />{uploading ? "…" : tr("Tải ảnh lên", "Bild hochladen")}<input hidden type="file" accept="image/*" disabled={uploading} onChange={event => event.target.files?.[0] && upload(event.target.files[0])} /></label>
     </div>{error && <p className="order-note">{error}</p>}<div className="modal-actions"><button className="secondary-btn" onClick={() => setModal(false)}>{tr("Hủy", "Abbrechen")}</button><button className="primary-btn" onClick={save}><Plus size={14} />{tr("Lưu món", "Speichern")}</button></div></div></div>}
+    {categoryModal && <div className="modal-backdrop" onClick={() => setCategoryModal(false)}><div className="modal category-edit-modal" onClick={event => event.stopPropagation()}>
+      <div className="drawer-head"><h2>{tr("Quản lý danh mục", "Kategorien verwalten")}</h2><button className="icon-btn" onClick={() => setCategoryModal(false)}><X size={17} /></button></div>
+      <div className="category-manager-list">{categories.map(category => <div key={category.id}><span><b>{category.name}</b><small>{category.name_de || "—"} · #{category.sort_order}</small></span><button className="icon-btn" onClick={() => openCategory(category)}><Pencil size={14} /></button><button className="icon-btn danger" onClick={() => removeCategory(category)}><Trash2 size={14} /></button></div>)}</div>
+      <div className="form-grid"><label className="form-group">Tên (VI)<input className="form-input" value={categoryForm.name} onChange={event => setCategoryForm({ ...categoryForm, name: event.target.value })} /></label><label className="form-group">Name (DE)<input className="form-input" value={categoryForm.name_de} onChange={event => setCategoryForm({ ...categoryForm, name_de: event.target.value })} /></label><label className="form-group">{tr("Thứ tự", "Reihenfolge")}<input className="form-input" type="number" min={0} value={categoryForm.sort_order} onChange={event => setCategoryForm({ ...categoryForm, sort_order: Number(event.target.value) || 0 })} /></label></div>
+      {error && <p className="order-note">{error}</p>}<div className="modal-actions"><button className="secondary-btn" onClick={() => { setCategoryEditing(null); setCategoryForm({ name: "", name_de: "", sort_order: categories.length }); }}>{tr("Tạo mới", "Neu")}</button><button className="primary-btn" onClick={saveCategory}>{categoryEditing ? tr("Lưu thay đổi", "Änderungen speichern") : tr("Thêm danh mục", "Kategorie hinzufügen")}</button></div>
+    </div></div>}
   </AdminShell>;
 }

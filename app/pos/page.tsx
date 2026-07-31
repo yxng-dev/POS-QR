@@ -72,7 +72,7 @@ export default function PosPage() {
   const [cashGiven, setCashGiven] = useState("");
   const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
   const [targetTableId, setTargetTableId] = useState("");
-  const [splitItemIds, setSplitItemIds] = useState<string[]>([]);
+  const [tableSplitQuantities, setTableSplitQuantities] = useState<Record<string, number>>({});
   const [customLineOpen, setCustomLineOpen] = useState(false);
   const [customLine, setCustomLine] = useState({
     name: "", price: "", quantity: 1, itemType: "FOOD", kitchenCategory: "KITCHEN", note: "",
@@ -446,7 +446,7 @@ export default function PosPage() {
   function openTableAction(action: "transfer" | "split") {
     setMessage("");
     setTargetTableId("");
-    setSplitItemIds([]);
+    setTableSplitQuantities({});
     setTableAction(action);
   }
 
@@ -468,14 +468,20 @@ export default function PosPage() {
   }
 
   async function splitItemsToTable() {
-    if (!selectedOrder || !splitItemIds.length || !targetTableId) return;
+    if (!selectedOrder || !targetTableId) return;
     setSavingId("table-action");
     let error: { message: string } | null = null;
-    const selectedItems = selectedOrder.order_items.filter(item => splitItemIds.includes(item.id));
-    for (const item of selectedItems) {
+    const selectedItems = selectedOrder.order_items
+      .map(item => ({ item, quantity: Math.min(item.quantity, Math.max(0, tableSplitQuantities[item.id] ?? 0)) }))
+      .filter(entry => entry.quantity > 0);
+    if (!selectedItems.length) {
+      setSavingId(null);
+      return;
+    }
+    for (const { item, quantity } of selectedItems) {
       const result = await supabase.rpc("split_order_item_to_table", {
         p_order_item_id: item.id,
-        p_quantity: item.quantity,
+        p_quantity: quantity,
         p_target_table_id: targetTableId,
       });
       if (result.error) {
@@ -487,7 +493,7 @@ export default function PosPage() {
       setMessage(error.message);
     } else {
       setTableAction(null);
-      setSplitItemIds([]);
+      setTableSplitQuantities({});
       await refreshOperationsNow();
     }
     setSavingId(null);
@@ -703,16 +709,21 @@ export default function PosPage() {
           {tableAction === "split" && <div className="pos-split-items">
             <span>{tr("Chọn các món chuyển sang bàn khác", "Gerichte zum Verschieben auswählen")}</span>
             <div>{selectedOrder?.order_items.map(line => {
-              const selected = splitItemIds.includes(line.id);
+              const selectedQuantity = tableSplitQuantities[line.id] ?? 0;
               const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
-              return <button className={selected ? "selected" : ""} key={line.id} onClick={() => setSplitItemIds(current => selected ? current.filter(id => id !== line.id) : [...current, line.id])}>
-                <i>{selected && <Check size={14} />}</i><b>{name}</b><small>{line.quantity} × {money(line.unit_price)}</small>
-              </button>;
+              return <div className={selectedQuantity > 0 ? "selected" : ""} key={line.id}>
+                <i>{selectedQuantity > 0 && <Check size={14} />}</i><b>{name}</b><small>{line.quantity} × {money(line.unit_price)}</small>
+                <span className="pos-qty">
+                  <button disabled={selectedQuantity === 0} onClick={() => setTableSplitQuantities(current => ({ ...current, [line.id]: Math.max(0, selectedQuantity - 1) }))}><Minus size={14} /></button>
+                  <strong>{selectedQuantity}</strong>
+                  <button disabled={selectedQuantity >= line.quantity} onClick={() => setTableSplitQuantities(current => ({ ...current, [line.id]: Math.min(line.quantity, selectedQuantity + 1) }))}><Plus size={14} /></button>
+                </span>
+              </div>;
             })}</div>
           </div>}
           <label className="pos-checkout-field"><span>{tr("Bàn đích", "Zieltisch")}</span><select value={targetTableId} onChange={event => setTargetTableId(event.target.value)}><option value="">{tr("Chọn bàn…", "Tisch wählen…")}</option>{tables.filter(table => table.id !== selectedTableId && table.status === "available").map(table => <option value={table.id} key={table.id}>{tr("Bàn", "Tisch")} {table.label || table.number} · {table.capacity}</option>)}</select></label>
           {message && <p className="pos-error">{message}</p>}
-          <button className="pos-confirm-payment" disabled={!targetTableId || (tableAction === "split" && !splitItemIds.length) || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemsToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr(`Tách ${splitItemIds.length} món`, `${splitItemIds.length} Artikel verschieben`)}<ArrowRightLeft size={18} /></button>
+          <button className="pos-confirm-payment" disabled={!targetTableId || (tableAction === "split" && !Object.values(tableSplitQuantities).some(quantity => quantity > 0)) || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemsToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr(`Tách ${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} món`, `${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} Artikel verschieben`)}<ArrowRightLeft size={18} /></button>
         </section>
       </div>}
       {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => setCheckoutOpen(false)}>
