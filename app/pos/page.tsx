@@ -184,12 +184,58 @@ export default function PosPage() {
   }
 
   async function setQuantity(menuItem: MenuItem, quantity: number, note?: string | null) {
+    const previousOrders = orders;
+    const currentOrder = selectedOrder;
+    const optimisticOrderId = currentOrder?.id ?? `optimistic-${selectedTableId}`;
+    const optimisticItem: PosItem = {
+      id: `optimistic-${menuItem.id}`,
+      menu_item_id: menuItem.id,
+      quantity: Math.max(0, quantity),
+      note: note ?? null,
+      unit_price: menuItem.price,
+      status: "confirmed",
+      menu_item: menuItem,
+    };
+
+    setOrders(current => {
+      const order = current.find(entry => entry.table_id === selectedTableId);
+      if (!order) {
+        if (quantity <= 0 || !selectedTableId) return current;
+        return [{
+          id: optimisticOrderId,
+          table_id: selectedTableId,
+          order_number: 0,
+          status: "pending",
+          created_at: new Date().toISOString(),
+          order_items: [optimisticItem],
+        }, ...current];
+      }
+      return current.map(entry => {
+        if (entry.table_id !== selectedTableId) return entry;
+        const existing = entry.order_items.find(item => item.menu_item_id === menuItem.id);
+        const orderItems = quantity <= 0
+          ? entry.order_items.filter(item => item.menu_item_id !== menuItem.id)
+          : existing
+            ? entry.order_items.map(item => item.menu_item_id === menuItem.id
+              ? { ...item, quantity, note: note ?? null }
+              : item)
+            : [...entry.order_items, optimisticItem];
+        return { ...entry, order_items: orderItems };
+      });
+    });
+
     setSavingId(menuItem.id);
     setMessage("");
     const orderId = await ensureOrder();
     if (!orderId) {
+      setOrders(previousOrders);
       setSavingId(null);
       return;
+    }
+    if (!currentOrder) {
+      setOrders(current => current.map(order =>
+        order.id === optimisticOrderId ? { ...order, id: orderId } : order
+      ));
     }
     const { error } = await supabase.rpc("set_pos_order_item_quantity", {
       p_order_id: orderId,
@@ -197,8 +243,12 @@ export default function PosPage() {
       p_quantity: Math.max(0, quantity),
       p_note: note ?? null,
     });
-    if (error) setMessage(error.message);
-    await refreshOperationsNow();
+    if (error) {
+      setOrders(previousOrders);
+      setMessage(error.message);
+    } else {
+      scheduleOperationsRefresh();
+    }
     setSavingId(null);
   }
 
@@ -210,11 +260,20 @@ export default function PosPage() {
     if (error) {
       setMessage(error.message);
     } else {
+      setOrders(current => current.map(order => order.id === selectedOrder.id
+        ? {
+          ...order,
+          status: "pending",
+          order_items: order.order_items.map(item =>
+            item.status === "confirmed" ? { ...item, status: "pending" } : item
+          ),
+        }
+        : order));
       setMessage(tr(
         `Đã gửi ${draftQty} món tới bếp / bar.`,
         `${draftQty} Gerichte wurden an Küche / Bar gesendet.`,
       ));
-      await refreshOperationsNow();
+      scheduleOperationsRefresh();
     }
     setSavingId(null);
   }
@@ -236,7 +295,13 @@ export default function PosPage() {
     }
     setCheckoutOpen(false);
     setMobileCart(false);
-    await refreshOperationsNow();
+    setOrders(current => current.filter(order => order.id !== selectedOrder.id));
+    setTables(current => current.map(table =>
+      table.id === selectedOrder.table_id ? { ...table, status: "cleaning" } : table
+    ));
+    window.localStorage.removeItem("humami-pos-table");
+    setSelectedTableId(null);
+    scheduleOperationsRefresh();
     window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
     setSavingId(null);
   }
