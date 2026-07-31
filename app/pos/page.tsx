@@ -63,7 +63,9 @@ export default function PosPage() {
   const [mobileCart, setMobileCart] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+  const [discountMode, setDiscountMode] = useState<"percent" | "amount">("percent");
   const [discount, setDiscount] = useState(0);
+  const [discountAmount, setDiscountAmount] = useState("");
   const [cashGiven, setCashGiven] = useState("");
   const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
   const [targetTableId, setTargetTableId] = useState("");
@@ -186,8 +188,24 @@ export default function PosPage() {
   const draftQty = (selectedOrder?.order_items ?? [])
     .filter(item => item.status === "confirmed")
     .reduce((sum, item) => sum + item.quantity, 0);
-  const payableTotal = Math.max(0, total - Math.round(total * discount / 100));
+  const discountAmountCents = Math.max(0, Math.round(Number(discountAmount.replace(",", ".") || 0) * 100));
+  const appliedDiscount = discountMode === "percent"
+    ? Math.round(total * discount / 100)
+    : Math.min(total, discountAmountCents);
+  const payableTotal = Math.max(0, total - appliedDiscount);
   const cashGivenCents = Math.max(0, Math.round(Number(cashGiven || 0) * 100));
+  const tenderSuggestions = useMemo(() => {
+    if (!payableTotal) return [];
+    const euro = payableTotal / 100;
+    const values = [
+      payableTotal,
+      Math.ceil(euro / 5) * 500,
+      Math.ceil(euro / 10) * 1000,
+      Math.ceil(euro / 20) * 2000,
+      Math.ceil(euro / 50) * 5000,
+    ];
+    return [...new Set(values)].filter(value => value >= payableTotal).slice(0, 4);
+  }, [payableTotal]);
 
   async function ensureOrder() {
     if (!selectedTableId) return null;
@@ -357,7 +375,8 @@ export default function PosPage() {
     const { data, error } = await supabase.rpc("checkout_order", {
       p_order_id: selectedOrder.id,
       p_payment_method: paymentMethod,
-      p_discount_percent: discount,
+      p_discount_percent: discountMode === "percent" ? discount : 0,
+      p_discount_amount: discountMode === "amount" ? appliedDiscount : 0,
       p_cash_given: paymentMethod === "cash" ? cashGivenCents : 0,
     });
     if (error) {
@@ -366,6 +385,10 @@ export default function PosPage() {
       return;
     }
     setCheckoutOpen(false);
+    setDiscountMode("percent");
+    setDiscount(0);
+    setDiscountAmount("");
+    setCashGiven("");
     setMobileCart(false);
     setOrders(current => current.filter(order => order.id !== selectedOrder.id));
     setTables(current => current.map(table =>
@@ -657,11 +680,20 @@ export default function PosPage() {
             <button className={paymentMethod === "cash" ? "active" : ""} onClick={() => setPaymentMethod("cash")}><Banknote size={21} /><span>{tr("Tiền mặt", "Bar")}</span></button>
             <button className={paymentMethod === "card" ? "active" : ""} onClick={() => setPaymentMethod("card")}><CreditCard size={21} /><span>{tr("Thẻ", "Karte")}</span></button>
           </div>
-          <label className="pos-checkout-field"><span>{tr("Giảm giá hóa đơn", "Rechnungsrabatt")}</span><div><input type="number" min="0" max="100" value={discount} onChange={event => setDiscount(Math.min(100, Math.max(0, Number(event.target.value))))} /><b>%</b></div></label>
-          {paymentMethod === "cash" && <label className="pos-checkout-field"><span>{tr("Tiền khách đưa", "Gegebener Betrag")}</span><div><input type="number" min="0" step="0.01" placeholder={(payableTotal / 100).toFixed(2)} value={cashGiven} onChange={event => setCashGiven(event.target.value)} /><b>EUR</b></div></label>}
+          <div className="pos-discount-switch" aria-label={tr("Kiểu giảm giá", "Rabattart")}>
+            <button className={discountMode === "percent" ? "active" : ""} onClick={() => setDiscountMode("percent")}>{tr("Theo phần trăm", "Prozent")} · %</button>
+            <button className={discountMode === "amount" ? "active" : ""} onClick={() => setDiscountMode("amount")}>{tr("Theo số tiền", "Betrag")} · €</button>
+          </div>
+          {discountMode === "percent"
+            ? <label className="pos-checkout-field"><span>{tr("Giảm giá hóa đơn", "Rechnungsrabatt")}</span><div><input type="number" min="0" max="100" value={discount} onChange={event => setDiscount(Math.min(100, Math.max(0, Number(event.target.value))))} /><b>%</b></div></label>
+            : <label className="pos-checkout-field"><span>{tr("Số tiền giảm", "Rabattbetrag")}</span><div><input inputMode="decimal" placeholder="0,00" value={discountAmount} onChange={event => setDiscountAmount(event.target.value)} /><b>EUR</b></div></label>}
+          {paymentMethod === "cash" && <>
+            <label className="pos-checkout-field"><span>{tr("Tiền khách đưa", "Gegebener Betrag")}</span><div><input type="number" min="0" step="0.01" placeholder={(payableTotal / 100).toFixed(2)} value={cashGiven} onChange={event => setCashGiven(event.target.value)} /><b>EUR</b></div></label>
+            <div className="pos-tender-suggestions">{tenderSuggestions.map(value => <button key={value} onClick={() => setCashGiven((value / 100).toFixed(2))}>{money(value)}</button>)}</div>
+          </>}
           <div className="pos-checkout-totals">
             <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(total)}</b></span>
-            <span>{tr("Giảm giá", "Rabatt")}<b>− {money(total - payableTotal)}</b></span>
+            <span>{tr("Giảm giá", "Rabatt")}<b>− {money(appliedDiscount)}</b></span>
             <strong>{tr("Tổng phải trả", "Zu zahlen")}<b>{money(payableTotal)}</b></strong>
             {paymentMethod === "cash" && cashGivenCents >= payableTotal && <span>{tr("Tiền thừa", "Rückgeld")}<b>{money(cashGivenCents - payableTotal)}</b></span>}
           </div>
