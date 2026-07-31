@@ -44,20 +44,10 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
     }
 
     async function verify() {
-      if (cachedStaffProfile) {
-        if (allowedKey && !allowedKey.split(",").includes(cachedStaffProfile.role)) {
-          router.replace(homeForRole(cachedStaffProfile.role));
-          return;
-        }
-        if (active) {
-          setStaff(cachedStaffProfile);
-          setLoading(false);
-        }
-        return;
-      }
-
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
+        cachedStaffProfile = null;
+        if (active) setStaff(null);
         router.replace(`/login?next=${encodeURIComponent(window.location.pathname)}`);
         return;
       }
@@ -74,6 +64,8 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
       }
 
       if (error || !data || data.is_active === false) {
+        cachedStaffProfile = null;
+        if (active) setStaff(null);
         await supabase.auth.signOut();
         router.replace("/login?reason=permission");
         return;
@@ -81,6 +73,8 @@ export function useStaffAuth(allowedRoles?: StaffRole[]) {
 
       const profile = data as StaffProfile;
       if (allowedKey && !allowedKey.split(",").includes(profile.role)) {
+        cachedStaffProfile = profile;
+        if (active) setStaff(profile);
         router.replace(homeForRole(profile.role));
         return;
       }

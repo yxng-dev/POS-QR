@@ -166,6 +166,9 @@ export default function PosPage() {
   }, [categoryId, locale, menu, query]);
   const total = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const totalQty = (selectedOrder?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
+  const draftQty = (selectedOrder?.order_items ?? [])
+    .filter(item => item.status === "confirmed")
+    .reduce((sum, item) => sum + item.quantity, 0);
   const payableTotal = Math.max(0, total - Math.round(total * discount / 100));
   const cashGivenCents = Math.max(0, Math.round(Number(cashGiven || 0) * 100));
 
@@ -196,6 +199,23 @@ export default function PosPage() {
     });
     if (error) setMessage(error.message);
     await refreshOperationsNow();
+    setSavingId(null);
+  }
+
+  async function submitKitchen() {
+    if (!selectedOrder || !draftQty) return;
+    setSavingId("submit");
+    setMessage("");
+    const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setMessage(tr(
+        `Đã gửi ${draftQty} món tới bếp / bar.`,
+        `${draftQty} Gerichte wurden an Küche / Bar gesendet.`,
+      ));
+      await refreshOperationsNow();
+    }
     setSavingId(null);
   }
 
@@ -267,13 +287,28 @@ export default function PosPage() {
     if (!selectedOrder || selectedOrder.status === status) return;
     setSavingId("order-status");
     setMessage("");
-    const [orderResult, itemResult] = await Promise.all([
-      supabase.from("orders").update({ status }).eq("id", selectedOrder.id),
-      supabase.from("order_items").update({ status }).eq("order_id", selectedOrder.id),
-    ]);
-    const error = orderResult.error ?? itemResult.error;
+    const itemResult = await supabase
+      .from("order_items")
+      .update({ status })
+      .eq("order_id", selectedOrder.id);
+    const orderResult = itemResult.error
+      ? { error: itemResult.error }
+      : await supabase.from("orders").update({ status }).eq("id", selectedOrder.id);
+    const tableResult = status === "cancelled" && !orderResult.error
+      ? await supabase
+        .from("restaurant_tables")
+        .update({ status: "available" })
+        .eq("id", selectedOrder.table_id)
+      : { error: null };
+    const error = itemResult.error ?? orderResult.error ?? tableResult.error;
     if (error) setMessage(error.message);
-    else await refreshOperationsNow();
+    else {
+      if (status === "cancelled") {
+        window.localStorage.removeItem("humami-pos-table");
+        setSelectedTableId(null);
+      }
+      await refreshOperationsNow();
+    }
     setSavingId(null);
   }
 
@@ -368,7 +403,9 @@ export default function PosPage() {
           </div>
           {message && <p className="pos-error">{message}</p>}
           <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
-          <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
+          {draftQty > 0
+            ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
+            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
