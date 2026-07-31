@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightLeft, Banknote, CircleDollarSign, CreditCard, Grid2X2, LogOut,
-  Minus, Plus, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
+  ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, CreditCard, Grid2X2, LogOut,
+  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -62,8 +62,7 @@ export default function PosPage() {
   const [cashGiven, setCashGiven] = useState("");
   const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
   const [targetTableId, setTargetTableId] = useState("");
-  const [splitItemId, setSplitItemId] = useState("");
-  const [splitQuantity, setSplitQuantity] = useState(1);
+  const [splitItemIds, setSplitItemIds] = useState<string[]>([]);
 
   const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -309,8 +308,7 @@ export default function PosPage() {
   function openTableAction(action: "transfer" | "split") {
     setMessage("");
     setTargetTableId("");
-    setSplitItemId(selectedOrder?.order_items[0]?.id ?? "");
-    setSplitQuantity(1);
+    setSplitItemIds([]);
     setTableAction(action);
   }
 
@@ -331,21 +329,68 @@ export default function PosPage() {
     setSavingId(null);
   }
 
-  async function splitItemToTable() {
-    if (!splitItemId || !targetTableId) return;
+  async function splitItemsToTable() {
+    if (!selectedOrder || !splitItemIds.length || !targetTableId) return;
     setSavingId("table-action");
-    const { error } = await supabase.rpc("split_order_item_to_table", {
-      p_order_item_id: splitItemId,
-      p_quantity: splitQuantity,
-      p_target_table_id: targetTableId,
-    });
+    let error: { message: string } | null = null;
+    const selectedItems = selectedOrder.order_items.filter(item => splitItemIds.includes(item.id));
+    for (const item of selectedItems) {
+      const result = await supabase.rpc("split_order_item_to_table", {
+        p_order_item_id: item.id,
+        p_quantity: item.quantity,
+        p_target_table_id: targetTableId,
+      });
+      if (result.error) {
+        error = result.error;
+        break;
+      }
+    }
     if (error) {
       setMessage(error.message);
     } else {
       setTableAction(null);
+      setSplitItemIds([]);
       await refreshOperationsNow();
     }
     setSavingId(null);
+  }
+
+  async function printProvisional() {
+    if (!selectedOrder?.order_items.length) return;
+    setSavingId("provisional");
+    setMessage("");
+    const { data, error } = await supabase.from("print_jobs").insert({
+      job_type: "provisional",
+      station: "CASHIER",
+      order_id: selectedOrder.id,
+      payload: {
+        order_number: selectedOrder.order_number,
+        created_at: selectedOrder.created_at,
+        table: selectedTable?.number,
+        subtotal: total,
+        items: selectedOrder.order_items.map(item => ({
+          name: item.menu_item?.name,
+          name_de: item.menu_item?.name_de,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          line_total: item.quantity * item.unit_price,
+          note: item.note,
+        })),
+      },
+    }).select("id").single();
+    if (error) setMessage(error.message);
+    else setMessage(tr(`Đã xếp hàng in tạm tính · Job ${data.id}`, `Proforma-Druck eingereiht · Job ${data.id}`));
+    setSavingId(null);
+  }
+
+  async function resetTable() {
+    if (!selectedOrder || staff?.role !== "admin") return;
+    const accepted = window.confirm(tr(
+      `Hủy toàn bộ order #${selectedOrder.order_number} và giải phóng bàn này?`,
+      `Bestellung #${selectedOrder.order_number} vollständig stornieren und Tisch freigeben?`,
+    ));
+    if (!accepted) return;
+    await updateOrderStatus("cancelled");
   }
 
   async function updateOrderStatus(status: OrderStatus) {
@@ -453,10 +498,16 @@ export default function PosPage() {
           </div>
         </section>
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
-          <div className="pos-cart-head"><div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div><button onClick={() => setMobileCart(false)}>×</button></div>
+          <div className="pos-cart-head">
+            <div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div>
+            {!!selectedOrder?.order_items.length && <div className="pos-cart-head-actions">
+              <button title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>
+              <button title={tr("Tách bàn", "Tisch aufteilen")} onClick={() => openTableAction("split")}><Split size={19} /></button>
+              {staff?.role === "admin" && <button className="danger" title={tr("Hủy order và giải phóng bàn", "Bestellung stornieren")} disabled={savingId === "reset"} onClick={resetTable}><RotateCcw size={18} /></button>}
+            </div>}
+            <button className="pos-cart-mobile-close" onClick={() => setMobileCart(false)}>×</button>
+          </div>
           {!!selectedOrder?.order_items.length && <div className="pos-table-actions">
-            <button onClick={() => openTableAction("split")}><Split size={14} />{tr("Tách món", "Artikel teilen")}</button>
-            <button onClick={() => openTableAction("transfer")}><ArrowRightLeft size={14} />{tr("Chuyển bàn", "Tisch wechseln")}</button>
             <label><span>{tr("Trạng thái đơn", "Bestellstatus")}</span><select aria-label={tr("Trạng thái đơn", "Bestellstatus")} value={selectedOrder.status} disabled={savingId === "order-status"} onChange={event => updateOrderStatus(event.target.value as OrderStatus)}><option value="pending">pending</option><option value="confirmed">confirmed</option><option value="cooking">cooking</option><option value="ready">ready</option><option value="served">served</option><option value="cancelled">cancelled</option></select></label>
           </div>}
           <div className="pos-cart-lines">
@@ -468,6 +519,9 @@ export default function PosPage() {
           </div>
           {message && <p className="pos-error">{message}</p>}
           <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
+          {!!totalQty && <div className="pos-cart-secondary-actions">
+            <button disabled={savingId === "provisional"} onClick={printProvisional}><Printer size={17} />{savingId === "provisional" ? "…" : tr("Tạm tính", "Proforma")}</button>
+          </div>}
           {draftQty > 0
             ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
             : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
@@ -477,10 +531,19 @@ export default function PosPage() {
       {tableAction && <div className="pos-checkout-backdrop" onClick={() => setTableAction(null)}>
         <section className="pos-checkout-modal pos-table-action-modal" onClick={event => event.stopPropagation()}>
           <header><div><p>TABLE ACTION · #{selectedOrder?.order_number}</p><h2>{tableAction === "transfer" ? tr("Chuyển bàn", "Tisch wechseln") : tr("Tách món", "Artikel teilen")}</h2></div><button onClick={() => setTableAction(null)}><X size={18} /></button></header>
-          {tableAction === "split" && <><label className="pos-checkout-field"><span>{tr("Món cần tách", "Artikel")}</span><select value={splitItemId} onChange={event => { setSplitItemId(event.target.value); setSplitQuantity(1); }}>{selectedOrder?.order_items.map(line => <option value={line.id} key={line.id}>{line.quantity} × {locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name}</option>)}</select></label><label className="pos-checkout-field"><span>{tr("Số lượng chuyển", "Menge")}</span><div><input type="number" min="1" max={selectedOrder?.order_items.find(line => line.id === splitItemId)?.quantity ?? 1} value={splitQuantity} onChange={event => setSplitQuantity(Math.max(1, Math.min(Number(event.target.value) || 1, selectedOrder?.order_items.find(line => line.id === splitItemId)?.quantity ?? 1)))} /><b>×</b></div></label></>}
+          {tableAction === "split" && <div className="pos-split-items">
+            <span>{tr("Chọn các món chuyển sang bàn khác", "Gerichte zum Verschieben auswählen")}</span>
+            <div>{selectedOrder?.order_items.map(line => {
+              const selected = splitItemIds.includes(line.id);
+              const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
+              return <button className={selected ? "selected" : ""} key={line.id} onClick={() => setSplitItemIds(current => selected ? current.filter(id => id !== line.id) : [...current, line.id])}>
+                <i>{selected && <Check size={14} />}</i><b>{name}</b><small>{line.quantity} × {money(line.unit_price)}</small>
+              </button>;
+            })}</div>
+          </div>}
           <label className="pos-checkout-field"><span>{tr("Bàn đích", "Zieltisch")}</span><select value={targetTableId} onChange={event => setTargetTableId(event.target.value)}><option value="">{tr("Chọn bàn…", "Tisch wählen…")}</option>{tables.filter(table => table.id !== selectedTableId && table.status === "available").map(table => <option value={table.id} key={table.id}>{tr("Bàn", "Tisch")} {table.label || table.number} · {table.capacity}</option>)}</select></label>
           {message && <p className="pos-error">{message}</p>}
-          <button className="pos-confirm-payment" disabled={!targetTableId || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr("Xác nhận tách món", "Teilung bestätigen")}<ArrowRightLeft size={18} /></button>
+          <button className="pos-confirm-payment" disabled={!targetTableId || (tableAction === "split" && !splitItemIds.length) || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemsToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr(`Tách ${splitItemIds.length} món`, `${splitItemIds.length} Artikel verschieben`)}<ArrowRightLeft size={18} /></button>
         </section>
       </div>}
       {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => setCheckoutOpen(false)}>

@@ -358,6 +358,17 @@ a { color: inherit; text-decoration: none; }
 .pos-cart-head small { color: #dc583b; font-size: 8px; font-weight: 800; letter-spacing: .13em; }
 .pos-cart-head h2 { font-family: var(--font-serif); font-size: 30px; margin: 2px 0 0; }
 .pos-cart-head > button { display: none; border: 0; background: transparent; font-size: 25px; cursor: pointer; }
+.pos-cart-head-actions { display: flex !important; align-items: center !important; gap: 8px !important; }
+.pos-cart-head-actions button {
+  width: 42px; height: 42px; border: 1px solid #e9e2da; border-radius: 50%;
+  background: #fff7ed; color: #f45108; display: grid; place-items: center; cursor: pointer;
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.pos-cart-head-actions button:nth-child(2) { background: #f1edff; color: #7147df; }
+.pos-cart-head-actions button:hover { transform: translateY(-1px); box-shadow: 0 7px 18px rgba(72, 55, 39, .12); }
+.pos-cart-head-actions button.danger { background: #f6f5f3; color: #6f6861; }
+.pos-cart-head-actions button.danger:hover { background: #fff0ec; color: #c33d25; }
+.pos-cart-head-actions button:disabled { opacity: .45; cursor: wait; }
 .pos-table-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 22px; border-bottom: 1px solid #e8e4df; }
 .pos-table-actions button { min-height: 36px; border: 1px solid #e5e0d9; border-radius: 10px; background: #faf8f4; color: #5f5952; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 10px; font-weight: 700; cursor: pointer; }
 .pos-table-actions button:hover { border-color: #f45108; color: #f45108; background: #fff7f2; }
@@ -381,6 +392,26 @@ a { color: inherit; text-decoration: none; }
 .pos-pay-button:disabled { background: #ccc7c0; cursor: not-allowed; }
 .pos-pay-button span { margin-left: auto; }
 .pos-pay-button.checkout { background: #24211e; }
+.pos-cart-secondary-actions { display: grid; padding: 0 22px 12px; }
+.pos-cart-secondary-actions button {
+  min-height: 44px; border: 1px solid #e7e2dc; border-radius: 12px; background: white;
+  color: #5b5149; display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-size: 11px; font-weight: 800; cursor: pointer;
+}
+.pos-cart-secondary-actions button:hover { border-color: #f45108; color: #f45108; background: #fffaf6; }
+.pos-cart-secondary-actions button:disabled { opacity: .5; cursor: wait; }
+.pos-split-items > span { display: block; margin-bottom: 9px; color: #777069; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.pos-split-items > div { display: grid; gap: 8px; max-height: 250px; overflow-y: auto; }
+.pos-split-items button {
+  min-height: 54px; padding: 9px 12px; border: 1px solid #e4ded7; border-radius: 12px;
+  background: #faf8f5; color: #3f3934; display: grid; grid-template-columns: 24px 1fr auto;
+  align-items: center; gap: 9px; text-align: left; cursor: pointer;
+}
+.pos-split-items button i { width: 21px; height: 21px; border: 2px solid #d5cec6; border-radius: 6px; display: grid; place-items: center; }
+.pos-split-items button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pos-split-items button small { color: #8b837b; font-size: 10px; font-weight: 700; }
+.pos-split-items button.selected { border-color: #f45108; background: #fff5ed; box-shadow: 0 0 0 2px rgba(244, 81, 8, .08); }
+.pos-split-items button.selected i { border-color: #f45108; background: #f45108; color: white; }
 .pos-error { color: #c4432b; padding: 0 22px; font-size: 10px; }
 .pos-mobile-cart { display: none; }
 .pos-checkout-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(12,11,10,.72); backdrop-filter: blur(8px); display: grid; place-items: center; padding: 18px; }
@@ -608,7 +639,7 @@ a { color: inherit; text-decoration: none; }
   box-shadow: 0 18px 45px rgba(76,55,67,.09);
 }
 .pos-order-shell .pos-cart-head { margin: 0 22px; padding: 25px 0 20px; }
-.pos-order-shell .pos-cart-head > div { display: flex; align-items: baseline; gap: 8px; }
+.pos-order-shell .pos-cart-head > div:first-child { display: flex; align-items: baseline; gap: 8px; }
 .pos-order-shell .pos-cart-head h2 {
   font-family: var(--font-sans);
   font-size: 19px;
