@@ -63,9 +63,12 @@ export default function PosPage() {
   const [mobileCart, setMobileCart] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card">("cash");
+  const [paymentMode, setPaymentMode] = useState<"full" | "split">("full");
   const [discountMode, setDiscountMode] = useState<"percent" | "amount">("percent");
   const [discount, setDiscount] = useState(0);
   const [discountAmount, setDiscountAmount] = useState("");
+  const [itemDiscounts, setItemDiscounts] = useState<Record<string, number>>({});
+  const [splitQuantities, setSplitQuantities] = useState<Record<string, number>>({});
   const [cashGiven, setCashGiven] = useState("");
   const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
   const [targetTableId, setTargetTableId] = useState("");
@@ -188,12 +191,26 @@ export default function PosPage() {
   const draftQty = (selectedOrder?.order_items ?? [])
     .filter(item => item.status === "confirmed")
     .reduce((sum, item) => sum + item.quantity, 0);
+  const checkoutLines = (selectedOrder?.order_items ?? []).map(item => ({
+    item,
+    quantity: paymentMode === "full" ? item.quantity : Math.min(item.quantity, Math.max(0, splitQuantities[item.id] ?? 0)),
+    discountPercent: Math.min(100, Math.max(0, itemDiscounts[item.id] ?? 0)),
+  })).filter(line => line.quantity > 0);
+  const checkoutSubtotal = checkoutLines.reduce((sum, line) => sum + line.item.unit_price * line.quantity, 0);
+  const itemDiscountTotal = checkoutLines.reduce(
+    (sum, line) => sum + Math.round(line.item.unit_price * line.quantity * line.discountPercent / 100),
+    0,
+  );
+  const afterItemDiscount = Math.max(0, checkoutSubtotal - itemDiscountTotal);
   const discountAmountCents = Math.max(0, Math.round(Number(discountAmount.replace(",", ".") || 0) * 100));
   const appliedDiscount = discountMode === "percent"
-    ? Math.round(total * discount / 100)
-    : Math.min(total, discountAmountCents);
-  const payableTotal = Math.max(0, total - appliedDiscount);
-  const cashGivenCents = Math.max(0, Math.round(Number(cashGiven || 0) * 100));
+    ? Math.round(afterItemDiscount * discount / 100)
+    : Math.min(afterItemDiscount, discountAmountCents);
+  const payableTotal = Math.max(0, afterItemDiscount - appliedDiscount);
+  const cashGivenCents = Math.max(0, Math.round(Number(cashGiven.replace(",", ".") || 0) * 100));
+  const checkoutQuantity = checkoutLines.reduce((sum, line) => sum + line.quantity, 0);
+  const closesOrder = !!selectedOrder && checkoutLines.every(line => line.quantity === line.item.quantity)
+    && checkoutLines.length === selectedOrder.order_items.length;
   const tenderSuggestions = useMemo(() => {
     if (!payableTotal) return [];
     const euro = payableTotal / 100;
@@ -369,11 +386,16 @@ export default function PosPage() {
   }
 
   async function checkout() {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !checkoutQuantity) return;
     setSavingId("checkout");
     setMessage("");
-    const { data, error } = await supabase.rpc("checkout_order", {
+    const { data, error } = await supabase.rpc("checkout_order_items", {
       p_order_id: selectedOrder.id,
+      p_items: checkoutLines.map(line => ({
+        order_item_id: line.item.id,
+        quantity: line.quantity,
+        discount_percent: line.discountPercent,
+      })),
       p_payment_method: paymentMethod,
       p_discount_percent: discountMode === "percent" ? discount : 0,
       p_discount_amount: discountMode === "amount" ? appliedDiscount : 0,
@@ -386,19 +408,39 @@ export default function PosPage() {
     }
     setCheckoutOpen(false);
     setDiscountMode("percent");
+    setPaymentMode("full");
+    setDiscount(0);
+    setDiscountAmount("");
+    setItemDiscounts({});
+    setSplitQuantities({});
+    setCashGiven("");
+    if (closesOrder) {
+      setMobileCart(false);
+      setOrders(current => current.filter(order => order.id !== selectedOrder.id));
+      setTables(current => current.map(table =>
+        table.id === selectedOrder.table_id ? { ...table, status: "cleaning" } : table
+      ));
+      window.localStorage.removeItem("humami-pos-table");
+      setSelectedTableId(null);
+      scheduleOperationsRefresh();
+    } else {
+      await refreshOperationsNow();
+    }
+    window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
+    setSavingId(null);
+  }
+
+  function openCheckout() {
+    const initialQuantities = Object.fromEntries((selectedOrder?.order_items ?? []).map(item => [item.id, 0]));
+    setPaymentMode("full");
+    setItemDiscounts({});
+    setSplitQuantities(initialQuantities);
+    setDiscountMode("percent");
     setDiscount(0);
     setDiscountAmount("");
     setCashGiven("");
-    setMobileCart(false);
-    setOrders(current => current.filter(order => order.id !== selectedOrder.id));
-    setTables(current => current.map(table =>
-      table.id === selectedOrder.table_id ? { ...table, status: "cleaning" } : table
-    ));
-    window.localStorage.removeItem("humami-pos-table");
-    setSelectedTableId(null);
-    scheduleOperationsRefresh();
-    window.alert(tr(`Thanh toán thành công · Hóa đơn #${data.invoice_number}`, `Zahlung erfolgreich · Rechnung #${data.invoice_number}`));
-    setSavingId(null);
+    setMessage("");
+    setCheckoutOpen(true);
   }
 
   function openTableAction(action: "transfer" | "split") {
@@ -624,7 +666,7 @@ export default function PosPage() {
           </div>}
           {draftQty > 0
             ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
-            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={() => setCheckoutOpen(true)}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
+            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={openCheckout}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
@@ -680,6 +722,25 @@ export default function PosPage() {
             <button className={paymentMethod === "cash" ? "active" : ""} onClick={() => setPaymentMethod("cash")}><Banknote size={21} /><span>{tr("Tiền mặt", "Bar")}</span></button>
             <button className={paymentMethod === "card" ? "active" : ""} onClick={() => setPaymentMethod("card")}><CreditCard size={21} /><span>{tr("Thẻ", "Karte")}</span></button>
           </div>
+          <div className="pos-payment-mode">
+            <button className={paymentMode === "full" ? "active" : ""} onClick={() => setPaymentMode("full")}>{tr("Toàn bộ bill", "Gesamte Rechnung")}</button>
+            <button className={paymentMode === "split" ? "active" : ""} onClick={() => setPaymentMode("split")}>{tr("Thanh toán tách", "Teilzahlung")}</button>
+          </div>
+          <div className="pos-checkout-items">
+            {(selectedOrder?.order_items ?? []).map(line => {
+              const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
+              const selectedQuantity = paymentMode === "full" ? line.quantity : splitQuantities[line.id] ?? 0;
+              return <article className={selectedQuantity ? "selected" : ""} key={line.id}>
+                <div><b>{name}</b><small>{money(line.unit_price)} · {tr("có", "vorhanden")} {line.quantity}</small></div>
+                {paymentMode === "split" && <div className="pos-split-qty">
+                  <button onClick={() => setSplitQuantities(current => ({ ...current, [line.id]: Math.max(0, (current[line.id] ?? 0) - 1) }))}><Minus size={12} /></button>
+                  <b>{selectedQuantity}</b>
+                  <button onClick={() => setSplitQuantities(current => ({ ...current, [line.id]: Math.min(line.quantity, (current[line.id] ?? 0) + 1) }))}><Plus size={12} /></button>
+                </div>}
+                <label><span>{tr("Giảm", "Rabatt")}</span><input type="number" min="0" max="100" value={itemDiscounts[line.id] ?? 0} onChange={event => setItemDiscounts(current => ({ ...current, [line.id]: Math.min(100, Math.max(0, Number(event.target.value) || 0)) }))} /><i>%</i></label>
+              </article>;
+            })}
+          </div>
           <div className="pos-discount-switch" aria-label={tr("Kiểu giảm giá", "Rabattart")}>
             <button className={discountMode === "percent" ? "active" : ""} onClick={() => setDiscountMode("percent")}>{tr("Theo phần trăm", "Prozent")} · %</button>
             <button className={discountMode === "amount" ? "active" : ""} onClick={() => setDiscountMode("amount")}>{tr("Theo số tiền", "Betrag")} · €</button>
@@ -692,13 +753,14 @@ export default function PosPage() {
             <div className="pos-tender-suggestions">{tenderSuggestions.map(value => <button key={value} onClick={() => setCashGiven((value / 100).toFixed(2))}>{money(value)}</button>)}</div>
           </>}
           <div className="pos-checkout-totals">
-            <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(total)}</b></span>
-            <span>{tr("Giảm giá", "Rabatt")}<b>− {money(appliedDiscount)}</b></span>
+            <span>{tr("Tạm tính phần chọn", "Ausgewählte Summe")}<b>{money(checkoutSubtotal)}</b></span>
+            <span>{tr("Giảm từng món", "Artikelrabatt")}<b>− {money(itemDiscountTotal)}</b></span>
+            <span>{tr("Giảm toàn bill", "Rechnungsrabatt")}<b>− {money(appliedDiscount)}</b></span>
             <strong>{tr("Tổng phải trả", "Zu zahlen")}<b>{money(payableTotal)}</b></strong>
             {paymentMethod === "cash" && cashGivenCents >= payableTotal && <span>{tr("Tiền thừa", "Rückgeld")}<b>{money(cashGivenCents - payableTotal)}</b></span>}
           </div>
           {message && <p className="pos-error">{message}</p>}
-          <button className="pos-confirm-payment" disabled={savingId === "checkout" || (paymentMethod === "cash" && cashGivenCents < payableTotal)} onClick={checkout}>{savingId === "checkout" ? "…" : tr("Xác nhận thanh toán", "Zahlung bestätigen")}<strong>{money(payableTotal)}</strong></button>
+          <button className="pos-confirm-payment" disabled={!checkoutQuantity || savingId === "checkout" || (paymentMethod === "cash" && cashGivenCents < payableTotal)} onClick={checkout}>{savingId === "checkout" ? "…" : tr(`Thanh toán ${checkoutQuantity} món`, `${checkoutQuantity} Artikel bezahlen`)}<strong>{money(payableTotal)}</strong></button>
         </section>
       </div>}
     </main>
