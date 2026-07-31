@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, CreditCard, Grid2X2, LogOut,
+  ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
   Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
@@ -21,12 +21,16 @@ type TableRow = {
 };
 type PosItem = {
   id: string;
-  menu_item_id: string;
+  menu_item_id: string | null;
   quantity: number;
   note: string | null;
   unit_price: number;
   status: OrderStatus;
   menu_item: MenuItem | null;
+  custom_name: string | null;
+  custom_name_de: string | null;
+  custom_item_type: string | null;
+  custom_kitchen_category: string | null;
 };
 type PosOrder = {
   id: string;
@@ -36,6 +40,7 @@ type PosOrder = {
   created_at: string;
   order_items: PosItem[];
 };
+type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
@@ -63,6 +68,14 @@ export default function PosPage() {
   const [tableAction, setTableAction] = useState<"transfer" | "split" | null>(null);
   const [targetTableId, setTargetTableId] = useState("");
   const [splitItemIds, setSplitItemIds] = useState<string[]>([]);
+  const [customLineOpen, setCustomLineOpen] = useState(false);
+  const [customLine, setCustomLine] = useState({
+    name: "", price: "", quantity: 1, itemType: "FOOD", kitchenCategory: "KITCHEN", note: "",
+  });
+  const [kitchenCategories, setKitchenCategories] = useState<KitchenCategory[]>([
+    { id: "KITCHEN", label_vi: "Bếp nóng", label_de: "Küche" },
+    { id: "BAR", label_vi: "Sushi · Bar", label_de: "Sushi · Bar" },
+  ]);
 
   const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,7 +90,7 @@ export default function PosPage() {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type))")
+        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type))")
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
@@ -96,17 +109,22 @@ export default function PosPage() {
   }, [cache, selectTable]);
 
   const loadCatalog = useCallback(async () => {
-    const [categoryResult, menuResult] = await Promise.all([
+    const [categoryResult, menuResult, kitchenResult] = await Promise.all([
       supabase.from("categories").select("*").order("sort_order"),
       supabase.from("menu_items")
         .select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type")
         .eq("is_available", true)
         .order("name"),
+      supabase.from("app_settings").select("value").eq("key", "kitchen_categories").maybeSingle(),
     ]);
     const categoryRows = (categoryResult.data ?? []) as Category[];
     const menuRows = (menuResult.data ?? []) as MenuItem[];
     setCategories(categoryRows);
     setMenu(menuRows);
+    const configuredKitchen = (kitchenResult.data?.value as { items?: KitchenCategory[] } | null)?.items;
+    if (configuredKitchen?.length) {
+      setKitchenCategories([...configuredKitchen].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)));
+    }
     cache.set("pos:catalog", { categories: categoryRows, menu: menuRows });
   }, [cache]);
 
@@ -152,7 +170,7 @@ export default function PosPage() {
   const selectedTable = tables.find(table => table.id === selectedTableId) ?? null;
   const selectedOrder = orders.find(order => order.table_id === selectedTableId) ?? null;
   const itemsByMenuId = useMemo(
-    () => new Map((selectedOrder?.order_items ?? []).map(item => [item.menu_item_id, item])),
+    () => new Map((selectedOrder?.order_items ?? []).filter(item => item.menu_item_id).map(item => [item.menu_item_id as string, item])),
     [selectedOrder],
   );
   const filteredMenu = useMemo(() => {
@@ -194,6 +212,10 @@ export default function PosPage() {
       unit_price: menuItem.price,
       status: "confirmed",
       menu_item: menuItem,
+      custom_name: null,
+      custom_name_de: null,
+      custom_item_type: null,
+      custom_kitchen_category: null,
     };
 
     setOrders(current => {
@@ -274,6 +296,57 @@ export default function PosPage() {
       ));
       scheduleOperationsRefresh();
     }
+    setSavingId(null);
+  }
+
+  async function addCustomLine() {
+    const name = customLine.name.trim();
+    const normalizedPrice = customLine.price.trim().replace(",", ".");
+    const priceCents = Math.round(Number(normalizedPrice) * 100);
+    if (!name) {
+      setMessage(tr("Vui lòng nhập tên món.", "Bitte Artikelnamen eingeben."));
+      return;
+    }
+    if (!Number.isFinite(priceCents) || priceCents < 0) {
+      setMessage(tr("Giá món không hợp lệ.", "Ungültiger Preis."));
+      return;
+    }
+    setSavingId("custom-line");
+    setMessage("");
+    const orderId = await ensureOrder();
+    if (!orderId) {
+      setSavingId(null);
+      return;
+    }
+    const { error } = await supabase.rpc("add_custom_pos_order_item", {
+      p_order_id: orderId,
+      p_name: name,
+      p_unit_price: priceCents,
+      p_quantity: customLine.quantity,
+      p_item_type: customLine.itemType,
+      p_kitchen_category: customLine.itemType === "DRINK" ? "BAR" : customLine.kitchenCategory,
+      p_note: customLine.note.trim() || null,
+    });
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setCustomLineOpen(false);
+      setCustomLine({ name: "", price: "", quantity: 1, itemType: "FOOD", kitchenCategory: "KITCHEN", note: "" });
+      await refreshOperationsNow();
+    }
+    setSavingId(null);
+  }
+
+  async function setCustomQuantity(line: PosItem, quantity: number, note?: string | null) {
+    setSavingId(line.id);
+    setMessage("");
+    const { error } = await supabase.rpc("set_custom_pos_order_item_quantity", {
+      p_order_item_id: line.id,
+      p_quantity: Math.max(0, quantity),
+      p_note: note ?? null,
+    });
+    if (error) setMessage(error.message);
+    else await refreshOperationsNow();
     setSavingId(null);
   }
 
@@ -369,8 +442,8 @@ export default function PosPage() {
         table: selectedTable?.number,
         subtotal: total,
         items: selectedOrder.order_items.map(item => ({
-          name: item.menu_item?.name,
-          name_de: item.menu_item?.name_de,
+          name: item.custom_name ?? item.menu_item?.name,
+          name_de: item.custom_name_de ?? item.menu_item?.name_de,
           quantity: item.quantity,
           unit_price: item.unit_price,
           line_total: item.quantity * item.unit_price,
@@ -500,21 +573,25 @@ export default function PosPage() {
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
           <div className="pos-cart-head">
             <div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div>
-            {!!selectedOrder?.order_items.length && <div className="pos-cart-head-actions">
-              <button title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>
-              <button title={tr("Tách bàn", "Tisch aufteilen")} onClick={() => openTableAction("split")}><Split size={19} /></button>
-              {staff?.role === "admin" && <button className="danger" title={tr("Hủy order và giải phóng bàn", "Bestellung stornieren")} disabled={savingId === "reset"} onClick={resetTable}><RotateCcw size={18} /></button>}
-            </div>}
+            <div className="pos-cart-head-actions">
+              {!!selectedOrder?.order_items.length && <button className="transfer-action" title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>}
+              <button className="custom-action" title={tr("Món ngoài menu", "Außerhalb Speisekarte")} onClick={() => { setMessage(""); setCustomLineOpen(true); }}><ClipboardPlus size={19} /></button>
+              {!!selectedOrder?.order_items.length && <button className="split-action" title={tr("Tách bàn", "Tisch aufteilen")} onClick={() => openTableAction("split")}><Split size={19} /></button>}
+            </div>
             <button className="pos-cart-mobile-close" onClick={() => setMobileCart(false)}>×</button>
           </div>
           {!!selectedOrder?.order_items.length && <div className="pos-table-actions">
             <label><span>{tr("Trạng thái đơn", "Bestellstatus")}</span><select aria-label={tr("Trạng thái đơn", "Bestellstatus")} value={selectedOrder.status} disabled={savingId === "order-status"} onChange={event => updateOrderStatus(event.target.value as OrderStatus)}><option value="pending">pending</option><option value="confirmed">confirmed</option><option value="cooking">cooking</option><option value="ready">ready</option><option value="served">served</option><option value="cancelled">cancelled</option></select></label>
+            {staff?.role === "admin" && <button className="pos-reset-order" title={tr("Hủy order và giải phóng bàn", "Bestellung stornieren")} disabled={savingId === "order-status"} onClick={resetTable}><RotateCcw size={14} />{tr("Reset bàn", "Tisch resetten")}</button>}
           </div>}
           <div className="pos-cart-lines">
             {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}
             {selectedOrder?.order_items.map(line => {
-              const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
-              return <div className="pos-cart-line" key={line.id}><div><b>{name}</b><small>{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú món…", "Notiz zum Gericht…")} defaultValue={line.note ?? ""} onBlur={event => line.menu_item && event.target.value !== (line.note ?? "") && setQuantity(line.menu_item, line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button onClick={() => line.menu_item && setQuantity(line.menu_item, line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
+              const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
+              const updateLine = (quantity: number, note?: string | null) => line.menu_item
+                ? setQuantity(line.menu_item, quantity, note)
+                : setCustomQuantity(line, quantity, note);
+              return <div className={`pos-cart-line ${line.custom_name ? "custom" : ""}`} key={line.id}><div><b>{name}</b><small>{line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú món…", "Notiz zum Gericht…")} defaultValue={line.note ?? ""} onBlur={event => event.target.value !== (line.note ?? "") && updateLine(line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
             })}
           </div>
           {message && <p className="pos-error">{message}</p>}
@@ -528,6 +605,33 @@ export default function PosPage() {
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
+      {customLineOpen && <div className="pos-checkout-backdrop" onClick={() => setCustomLineOpen(false)}>
+        <section className="pos-checkout-modal pos-custom-line-modal" onClick={event => event.stopPropagation()}>
+          <header>
+            <div><p>{tr("CHỈ THÊM VÀO BILL HIỆN TẠI", "NUR ZUR AKTUELLEN RECHNUNG")}</p><h2><ClipboardPlus size={25} />{tr("Món ngoài menu", "Sonderartikel")}</h2></div>
+            <button onClick={() => setCustomLineOpen(false)}><X size={18} /></button>
+          </header>
+          <p className="pos-custom-line-intro">{tr(
+            "Chỉ thêm vào bill hiện tại — không tạo món trong thực đơn hay trang quản lý.",
+            "Nur zur aktuellen Rechnung – wird nicht in der Speisekarte gespeichert.",
+          )}</p>
+          <label className="pos-custom-field wide"><span>{tr("Tên món", "Artikelname")}</span><input autoFocus maxLength={120} placeholder={tr("VD: Phụ thu, món lẻ…", "z. B. Zuschlag, Sonderwunsch…")} value={customLine.name} onChange={event => setCustomLine({ ...customLine, name: event.target.value })} /></label>
+          <div className="pos-custom-grid">
+            <label className="pos-custom-field"><span>{tr("Giá (EUR)", "Preis (EUR)")}</span><input inputMode="decimal" placeholder="0,00" value={customLine.price} onChange={event => setCustomLine({ ...customLine, price: event.target.value })} /></label>
+            <label className="pos-custom-field"><span>{tr("SL", "Menge")}</span><input type="number" min={1} max={99} value={customLine.quantity} onChange={event => setCustomLine({ ...customLine, quantity: Math.max(1, Math.min(99, Number(event.target.value) || 1)) })} /></label>
+          </div>
+          <label className="pos-custom-field wide"><span>{tr("Loại", "Typ")}</span><select value={customLine.itemType} onChange={event => {
+            const itemType = event.target.value;
+            setCustomLine({ ...customLine, itemType, kitchenCategory: itemType === "DRINK" ? "BAR" : customLine.kitchenCategory });
+          }}><option value="FOOD">{tr("Đồ ăn (bếp)", "Speise (Küche)")}</option><option value="DRINK">{tr("Đồ uống (bar)", "Getränk (Bar)")}</option></select></label>
+          <label className="pos-custom-field wide"><span>{tr("Nhóm in bếp", "Druckgruppe")}</span><select disabled={customLine.itemType === "DRINK"} value={customLine.itemType === "DRINK" ? "BAR" : customLine.kitchenCategory} onChange={event => setCustomLine({ ...customLine, kitchenCategory: event.target.value })}>{kitchenCategories.map(category => <option value={category.id} key={category.id}>{locale === "de" ? category.label_de : category.label_vi}</option>)}</select></label>
+          {message && <p className="pos-error">{message}</p>}
+          <footer>
+            <button className="secondary" onClick={() => setCustomLineOpen(false)}>{tr("Hủy", "Abbrechen")}</button>
+            <button className="primary" disabled={!customLine.name.trim() || savingId === "custom-line"} onClick={addCustomLine}>{savingId === "custom-line" ? "…" : tr("Thêm vào bill", "Zur Rechnung")}</button>
+          </footer>
+        </section>
+      </div>}
       {tableAction && <div className="pos-checkout-backdrop" onClick={() => setTableAction(null)}>
         <section className="pos-checkout-modal pos-table-action-modal" onClick={event => event.stopPropagation()}>
           <header><div><p>TABLE ACTION · #{selectedOrder?.order_number}</p><h2>{tableAction === "transfer" ? tr("Chuyển bàn", "Tisch wechseln") : tr("Tách món", "Artikel teilen")}</h2></div><button onClick={() => setTableAction(null)}><X size={18} /></button></header>
@@ -535,7 +639,7 @@ export default function PosPage() {
             <span>{tr("Chọn các món chuyển sang bàn khác", "Gerichte zum Verschieben auswählen")}</span>
             <div>{selectedOrder?.order_items.map(line => {
               const selected = splitItemIds.includes(line.id);
-              const name = locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name;
+              const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
               return <button className={selected ? "selected" : ""} key={line.id} onClick={() => setSplitItemIds(current => selected ? current.filter(id => id !== line.id) : [...current, line.id])}>
                 <i>{selected && <Check size={14} />}</i><b>{name}</b><small>{line.quantity} × {money(line.unit_price)}</small>
               </button>;
