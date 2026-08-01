@@ -94,18 +94,22 @@ async function jobHtml(job) {
   if (Array.isArray(receipt.report_blocks) && receipt.report_blocks.length) {
     const html = receipt.report_blocks.filter(block => block.visible !== false).map(block => {
       const label = language === "de" ? block.label_de : block.label_vi;
-      if (block.id === "brand") return `<div class="brand">${escapeHtml(values.store_name)}</div>`;
-      if (block.id === "subtitle") return `<div class="subtitle">${escapeHtml(values.store_subtitle)}</div>`;
-      if (block.id === "meta") return `<div class="meta">Bill #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
-      if (block.id === "items") return itemRows;
-      if (block.id === "footer") return `<div class="footer">${escapeHtml(values.footer)}</div>`;
-      if (block.id === "subtotal") return `<div class="row"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.subtotal)}</b></div>`;
-      if (block.id === "discount") return `<div class="row"><span>${escapeHtml(label)}</span><b>- ${escapeHtml(values.discount)}</b></div>`;
-      if (block.id === "total") return `<div class="row grand-total"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.total)}</b></div>`;
+      const type = block.type || block.id;
+      if (type === "logo") return /^data:image\/(png|jpeg|webp);base64,/i.test(receipt.logo_data_url || "") ? `<img class="receipt-logo" src="${receipt.logo_data_url}" />` : "";
+      if (type === "brand") return `<div class="brand">${escapeHtml(values.store_name)}</div>`;
+      if (type === "subtitle") return `<div class="subtitle">${escapeHtml(values.store_subtitle)}</div>`;
+      if (type === "address") return `<div class="address">${escapeHtml(store.address || "")}</div>`;
+      if (type === "meta") return `<div class="meta">Bill #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
+      if (type === "items") return itemRows;
+      if (type === "custom_text") return `<div class="custom-text">${escapeHtml(language === "de" ? block.content_de : block.content_vi)}</div>`;
+      if (type === "footer") return `<div class="footer">${escapeHtml(values.footer)}</div>`;
+      if (type === "subtotal") return `<div class="row"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.subtotal)}</b></div>`;
+      if (type === "discount") return `<div class="row"><span>${escapeHtml(label)}</span><b>- ${escapeHtml(values.discount)}</b></div>`;
+      if (type === "total") return `<div class="row grand-total"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.total)}</b></div>`;
       return "";
     }).join("");
     const padding = receipt.density === "compact" ? 4 : 8;
-    const css = `.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}#print-content{font-size:${Number(receipt.font_size) || 12}px}`;
+    const css = `.receipt-logo{display:block;max-width:70%;max-height:80px;object-fit:contain;margin:0 auto 8px}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle,.address,.custom-text{text-align:center;margin:3px 0 10px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}#print-content{font-size:${Number(receipt.font_size) || 12}px}`;
     return { html, css };
   }
   const html = String(receipt.template_html || defaultTemplate).replace(/{{items}}/g, itemRows).replace(/{{(\w+)}}/g, (_, key) => escapeHtml(values[key] ?? ""));

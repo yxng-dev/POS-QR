@@ -10,9 +10,9 @@ import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
 
 type StoreProfile = { name: string; subtitle: string; address: string; phone: string; currency: string; locale: string; timezone: string };
-type ReportBlockType = "brand" | "subtitle" | "meta" | "items" | "subtotal" | "discount" | "total" | "footer";
-type ReportBlock = { id: ReportBlockType; label_vi: string; label_de: string; visible: boolean };
-type ReceiptConfig = { footer_vi: string; footer_de: string; show_logo: boolean; paper_width_mm: number; default_language: "vi" | "de"; font_size: number; density: "compact" | "comfortable"; report_blocks: ReportBlock[] };
+type ReportBlockType = "logo" | "brand" | "subtitle" | "address" | "meta" | "items" | "subtotal" | "discount" | "total" | "custom_text" | "footer";
+type ReportBlock = { id: string; type?: ReportBlockType; label_vi: string; label_de: string; visible: boolean; content_vi?: string; content_de?: string };
+type ReceiptConfig = { footer_vi: string; footer_de: string; show_logo: boolean; logo_data_url: string; paper_width_mm: number; default_language: "vi" | "de"; font_size: number; density: "compact" | "comfortable"; report_blocks: ReportBlock[] };
 type PrinterRow = { id: string; name: string; station: string; device_name: string; paper_width_mm: number; is_active: boolean };
 type PrintJobRow = { id: string; job_type: string; station: string; status: "queued" | "processing" | "done" | "failed"; attempts: number; error_message: string | null; created_at: string };
 type SecurityConfig = { idle_timeout_minutes: number };
@@ -20,8 +20,10 @@ type KitchenCategory = { id: string; label_vi: string; label_de: string; printer
 type WindowsPrinter = { name: string; display_name: string; description: string; status: number; is_default: boolean };
 const defaultStore: StoreProfile = { name: "Humami", subtitle: "Sushi Bar", address: "", phone: "", currency: "EUR", locale: "vi", timezone: "Europe/Berlin" };
 const defaultReportBlocks: ReportBlock[] = [
+  { id: "logo", type: "logo", label_vi: "Logo", label_de: "Logo", visible: false },
   { id: "brand", label_vi: "Tên quán", label_de: "Restaurantname", visible: true },
   { id: "subtitle", label_vi: "Mô tả quán", label_de: "Untertitel", visible: true },
+  { id: "address", type: "address", label_vi: "Địa chỉ", label_de: "Adresse", visible: true },
   { id: "meta", label_vi: "Thông tin hóa đơn", label_de: "Belegdaten", visible: true },
   { id: "items", label_vi: "Danh sách món", label_de: "Artikel", visible: true },
   { id: "subtotal", label_vi: "Tạm tính", label_de: "Zwischensumme", visible: true },
@@ -29,26 +31,42 @@ const defaultReportBlocks: ReportBlock[] = [
   { id: "total", label_vi: "Tổng cộng", label_de: "Gesamt", visible: true },
   { id: "footer", label_vi: "Lời cảm ơn", label_de: "Fußzeile", visible: true },
 ];
-const defaultReceipt: ReceiptConfig = { footer_vi: "Cảm ơn quý khách!", footer_de: "Vielen Dank!", show_logo: true, paper_width_mm: 80, default_language: "vi", font_size: 12, density: "comfortable", report_blocks: defaultReportBlocks };
+const defaultReceipt: ReceiptConfig = { footer_vi: "Cảm ơn quý khách!", footer_de: "Vielen Dank!", show_logo: true, logo_data_url: "", paper_width_mm: 80, default_language: "vi", font_size: 12, density: "comfortable", report_blocks: defaultReportBlocks };
+
+function normalizeReportBlocks(blocks?: ReportBlock[]) {
+  const result = blocks?.length ? [...blocks] : [...defaultReportBlocks];
+  if (!result.some(block => (block.type || block.id) === "logo")) result.unshift({ ...defaultReportBlocks[0] });
+  if (!result.some(block => (block.type || block.id) === "address")) {
+    const subtitleIndex = result.findIndex(block => (block.type || block.id) === "subtitle");
+    result.splice(subtitleIndex + 1, 0, { ...defaultReportBlocks[3] });
+  }
+  return result;
+}
 
 function receiptPreview(config: ReceiptConfig, store: StoreProfile) {
   const label = (block: ReportBlock) => config.default_language === "de" ? block.label_de : block.label_vi;
   const blocks = (config.report_blocks?.length ? config.report_blocks : defaultReportBlocks).filter(block => block.visible).map(block => {
-    if (block.id === "brand") return `<div class="brand">${store.name}</div>`;
-    if (block.id === "subtitle") return `<div class="subtitle">${store.subtitle}</div>`;
-    if (block.id === "meta") return `<div class="meta">Bill #0042 · ${config.default_language === "de" ? "Tisch" : "Bàn"} 01</div>`;
-    if (block.id === "items") return `<div class="item"><span>2 × Salmon Nigiri</span><b>12,00 €</b></div><div class="item"><span>1 × Matcha</span><b>4,50 €</b></div>`;
-    if (block.id === "footer") return `<div class="footer">${config.default_language === "de" ? config.footer_de : config.footer_vi}</div>`;
-    const value = block.id === "subtotal" ? "16,50 €" : block.id === "discount" ? "0,00 €" : "16,50 €";
-    return `<div class="row ${block.id === "total" ? "grand-total" : ""}"><span>${label(block)}</span><b>${block.id === "discount" ? "- " : ""}${value}</b></div>`;
+    const type = block.type || block.id;
+    if (type === "logo") return config.logo_data_url ? `<img class="receipt-logo" src="${config.logo_data_url}" />` : `<div class="logo-placeholder">LOGO</div>`;
+    if (type === "brand") return `<div class="brand">${store.name}</div>`;
+    if (type === "subtitle") return `<div class="subtitle">${store.subtitle}</div>`;
+    if (type === "address") return `<div class="address">${store.address || "Musterstraße 1, Berlin"}</div>`;
+    if (type === "meta") return `<div class="meta">Bill #0042 · ${config.default_language === "de" ? "Tisch" : "Bàn"} 01</div>`;
+    if (type === "items") return `<div class="item"><span>2 × Salmon Nigiri</span><b>12,00 €</b></div><div class="item"><span>1 × Matcha</span><b>4,50 €</b></div>`;
+    if (type === "custom_text") return `<div class="custom-text">${config.default_language === "de" ? block.content_de : block.content_vi}</div>`;
+    if (type === "footer") return `<div class="footer">${config.default_language === "de" ? config.footer_de : config.footer_vi}</div>`;
+    const value = type === "subtotal" ? "16,50 €" : type === "discount" ? "0,00 €" : "16,50 €";
+    return `<div class="row ${type === "total" ? "grand-total" : ""}"><span>${label(block)}</span><b>${type === "discount" ? "- " : ""}${value}</b></div>`;
   }).join("");
   const padding = config.density === "compact" ? 4 : 8;
-  return `<!doctype html><html><head><style>*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#111}body{font:${config.font_size || 12}px Arial,sans-serif;padding:4mm}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}</style></head><body>${blocks}</body></html>`;
+  return `<!doctype html><html><head><style>*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#111}body{font:${config.font_size || 12}px Arial,sans-serif;padding:4mm}.receipt-logo{display:block;max-width:70%;max-height:80px;margin:0 auto 8px}.logo-placeholder{padding:12px;text-align:center;border:1px dashed #aaa;color:#999}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle,.address,.custom-text{text-align:center;margin:3px 0 10px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}</style></head><body>${blocks}</body></html>`;
 }
 
-function SortableReportBlock({ block, index, count, language, onToggle, onLabel, onMove }: { block: ReportBlock; index: number; count: number; language: "vi" | "de"; onToggle: () => void; onLabel: (field: "label_vi" | "label_de", value: string) => void; onMove: (direction: -1 | 1) => void }) {
+function SortableReportBlock({ block, index, count, language, onToggle, onChange, onMove, onRemove }: { block: ReportBlock; index: number; count: number; language: "vi" | "de"; onToggle: () => void; onChange: (field: "label_vi" | "label_de" | "content_vi" | "content_de", value: string) => void; onMove: (direction: -1 | 1) => void; onRemove: () => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
-  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`report-block ${block.visible ? "visible" : ""} ${isDragging ? "dragging" : ""}`}><button className="report-drag-handle" aria-label={language === "de" ? "Block ziehen" : "Kéo để sắp xếp"} {...attributes} {...listeners}><GripVertical size={16} /></button><button className="report-visibility" title={block.visible ? (language === "de" ? "Ausblenden" : "Ẩn") : (language === "de" ? "Einblenden" : "Hiện")} onClick={onToggle}>{block.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button><span className="report-block-name">{language === "de" ? block.label_de : block.label_vi}</span>{!["brand", "subtitle", "meta", "items", "footer"].includes(block.id) && <><input aria-label="Nhãn tiếng Việt" value={block.label_vi} onChange={event => onLabel("label_vi", event.target.value)} /><input aria-label="Deutsche Bezeichnung" value={block.label_de} onChange={event => onLabel("label_de", event.target.value)} /></>}<div className="report-order"><button disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={14} /></button><button disabled={index === count - 1} onClick={() => onMove(1)}><ChevronDown size={14} /></button></div></div>;
+  const type = block.type || block.id;
+  const editableLabel = ["subtotal", "discount", "total"].includes(type);
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`report-block ${block.visible ? "visible" : ""} ${isDragging ? "dragging" : ""}`}><button className="report-drag-handle" aria-label={language === "de" ? "Block ziehen" : "Kéo để sắp xếp"} {...attributes} {...listeners}><GripVertical size={16} /></button><button className="report-visibility" title={block.visible ? (language === "de" ? "Ausblenden" : "Ẩn") : (language === "de" ? "Einblenden" : "Hiện")} onClick={onToggle}>{block.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button><span className="report-block-name">{language === "de" ? block.label_de : block.label_vi}</span>{editableLabel && <><input aria-label="Nhãn tiếng Việt" value={block.label_vi} onChange={event => onChange("label_vi", event.target.value)} /><input aria-label="Deutsche Bezeichnung" value={block.label_de} onChange={event => onChange("label_de", event.target.value)} /></>}{type === "custom_text" && <><input aria-label="Nội dung tiếng Việt" placeholder="Nội dung tiếng Việt" value={block.content_vi || ""} onChange={event => onChange("content_vi", event.target.value)} /><input aria-label="Deutscher Inhalt" placeholder="Deutscher Inhalt" value={block.content_de || ""} onChange={event => onChange("content_de", event.target.value)} /></>}<div className="report-order"><button disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={14} /></button><button disabled={index === count - 1} onClick={() => onMove(1)}><ChevronDown size={14} /></button>{type === "custom_text" && <button className="remove" onClick={onRemove}><Trash2 size={13} /></button>}</div></div>;
 }
 
 export default function SettingsPage() {
@@ -79,7 +97,7 @@ export default function SettingsPage() {
     setPrintJobs((jobResult.data ?? []) as PrintJobRow[]);
     for (const row of data ?? []) {
       if (row.key === "store_profile") setStore({ ...defaultStore, ...(row.value as StoreProfile) });
-      if (row.key === "receipt") setReceipt({ ...defaultReceipt, ...(row.value as ReceiptConfig) });
+      if (row.key === "receipt") { const value = row.value as ReceiptConfig; setReceipt({ ...defaultReceipt, ...value, report_blocks: normalizeReportBlocks(value.report_blocks) }); }
       if (row.key === "security") setSecurity({ idle_timeout_minutes: Number((row.value as SecurityConfig).idle_timeout_minutes) || 480 });
       if (row.key === "kitchen_categories") setKitchenCategories(((row.value as { items?: KitchenCategory[] }).items ?? []).sort((a, b) => a.sort_order - b.sort_order));
     }
@@ -177,6 +195,23 @@ export default function SettingsPage() {
     });
   }
 
+  function addCustomTextBlock() {
+    const id = `custom_text_${Date.now()}`;
+    setReceipt(current => ({ ...current, report_blocks: [...normalizeReportBlocks(current.report_blocks), { id, type: "custom_text", label_vi: "Văn bản", label_de: "Text", content_vi: "Nội dung mới", content_de: "Neuer Text", visible: true }] }));
+  }
+
+  function showAddressBlock() {
+    setReceipt(current => ({ ...current, report_blocks: normalizeReportBlocks(current.report_blocks).map(block => (block.type || block.id) === "address" ? { ...block, visible: true } : block) }));
+  }
+
+  function uploadReceiptLogo(file?: File) {
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 750_000) { setMessage(tr("Logo phải là ảnh nhỏ hơn 750 KB.", "Das Logo muss ein Bild unter 750 KB sein.")); return; }
+    const reader = new FileReader();
+    reader.onload = () => setReceipt(current => ({ ...current, logo_data_url: String(reader.result || ""), report_blocks: normalizeReportBlocks(current.report_blocks).map(block => (block.type || block.id) === "logo" ? { ...block, visible: true } : block) }));
+    reader.readAsDataURL(file);
+  }
+
   return <AdminShell active="/admin/settings">
     <div className="admin-head"><div><p className="section-kicker">System settings</p><h1 className="page-title">{tr("Cấu hình.", "Einstellungen.")}</h1><p className="muted">{tr("Thông tin quán, máy in và hóa đơn", "Restaurant, Drucker und Beleg")}</p></div></div>
     <div className="settings-layout">
@@ -200,7 +235,7 @@ export default function SettingsPage() {
           <label>{tr("Ngôn ngữ", "Sprache")}<select value={receipt.default_language} onChange={event => setReceipt({ ...receipt, default_language: event.target.value as "vi" | "de" })}><option value="vi">Tiếng Việt</option><option value="de">Deutsch</option></select></label>
           <label>{tr("Cỡ chữ", "Schriftgröße")}<select value={receipt.font_size} onChange={event => setReceipt({ ...receipt, font_size: Number(event.target.value) })}><option value={10}>10 px</option><option value={11}>11 px</option><option value={12}>12 px</option><option value={13}>13 px</option><option value={14}>14 px</option></select></label>
           <label>{tr("Khoảng cách", "Abstand")}<select value={receipt.density} onChange={event => setReceipt({ ...receipt, density: event.target.value as "compact" | "comfortable" })}><option value="compact">{tr("Gọn", "Kompakt")}</option><option value="comfortable">{tr("Thoáng", "Komfortabel")}</option></select></label>
-        </div><DndContext sensors={reportSensors} collisionDetection={closestCenter} onDragEnd={dropReportBlock}><SortableContext items={(receipt.report_blocks?.length ? receipt.report_blocks : defaultReportBlocks).map(block => block.id)} strategy={verticalListSortingStrategy}><div className="report-block-list">{(receipt.report_blocks?.length ? receipt.report_blocks : defaultReportBlocks).map((block, index, blocks) => <SortableReportBlock key={block.id} block={block} index={index} count={blocks.length} language={locale} onToggle={() => setReceipt(current => ({ ...current, report_blocks: (current.report_blocks?.length ? current.report_blocks : defaultReportBlocks).map(item => item.id === block.id ? { ...item, visible: !item.visible } : item) }))} onLabel={(field, value) => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.map(item => item.id === block.id ? { ...item, [field]: value } : item) }))} onMove={direction => moveReportBlock(index, direction)} />)}</div></SortableContext></DndContext><div className="settings-form-grid report-footer-fields">
+        </div><div className="report-add-actions"><label className="secondary-btn report-upload-button"><Plus size={14} />{receipt.logo_data_url ? tr("Đổi logo", "Logo ändern") : tr("Upload logo", "Logo hochladen")}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => uploadReceiptLogo(event.target.files?.[0])} /></label>{receipt.logo_data_url && <button className="secondary-btn" onClick={() => setReceipt(current => ({ ...current, logo_data_url: "", report_blocks: current.report_blocks.map(block => (block.type || block.id) === "logo" ? { ...block, visible: false } : block) }))}><Trash2 size={14} />{tr("Xóa logo", "Logo löschen")}</button>}<button className="secondary-btn" onClick={showAddressBlock}><Plus size={14} />{tr("Địa chỉ", "Adresse")}</button><button className="secondary-btn" onClick={addCustomTextBlock}><Plus size={14} />{tr("Thêm văn bản", "Text hinzufügen")}</button></div><DndContext sensors={reportSensors} collisionDetection={closestCenter} onDragEnd={dropReportBlock}><SortableContext items={normalizeReportBlocks(receipt.report_blocks).map(block => block.id)} strategy={verticalListSortingStrategy}><div className="report-block-list">{normalizeReportBlocks(receipt.report_blocks).map((block, index, blocks) => <SortableReportBlock key={block.id} block={block} index={index} count={blocks.length} language={locale} onToggle={() => setReceipt(current => ({ ...current, report_blocks: normalizeReportBlocks(current.report_blocks).map(item => item.id === block.id ? { ...item, visible: !item.visible } : item) }))} onChange={(field, value) => setReceipt(current => ({ ...current, report_blocks: normalizeReportBlocks(current.report_blocks).map(item => item.id === block.id ? { ...item, [field]: value } : item) }))} onMove={direction => moveReportBlock(index, direction)} onRemove={() => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.filter(item => item.id !== block.id) }))} />)}</div></SortableContext></DndContext><div className="settings-form-grid report-footer-fields">
           <label>Footer VI<input value={receipt.footer_vi} onChange={event => setReceipt({ ...receipt, footer_vi: event.target.value })} /></label>
           <label>Footer DE<input value={receipt.footer_de} onChange={event => setReceipt({ ...receipt, footer_de: event.target.value })} /></label>
         </div><div className="settings-inline-actions"><button className="secondary-btn" onClick={() => setReceipt(current => ({ ...defaultReceipt, footer_vi: current.footer_vi, footer_de: current.footer_de }))}>{tr("Khôi phục bố cục", "Layout zurücksetzen")}</button><button className="primary-btn" disabled={saving} onClick={() => save("receipt", receipt)}><Save size={15} />{tr("Lưu report", "Report speichern")}</button></div></div><div className="receipt-preview-wrap"><span>{tr("Bản in thực tế", "Druckvorschau")} · {receipt.paper_width_mm} mm</span><iframe title="Receipt preview" sandbox="" style={{ width: `${receipt.paper_width_mm * 3.2}px` }} srcDoc={receiptPreview(receipt, store)} /></div></div></>}
