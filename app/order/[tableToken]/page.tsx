@@ -63,26 +63,30 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     setSubmitting(true);
     try {
       if (isSupabaseConfigured && !tableToken.startsWith("demo")) {
-        const { data: table, error: tableError } = await supabase.from("restaurant_tables").select("id").eq("qr_token", tableToken).single();
-        if (tableError || !table) throw new Error("Không tìm thấy bàn");
-        const current = await supabase.auth.getUser();
-        let customerToken = current.data.user?.id;
-        if (!customerToken) {
-          const anonymous = await supabase.auth.signInAnonymously();
-          customerToken = anonymous.data.user?.id;
+        const guestStorageKey = "humami-guest-token";
+        const requestStorageKey = `humami-pending-order:${tableToken}`;
+        let guestToken = window.localStorage.getItem(guestStorageKey);
+        if (!guestToken) {
+          guestToken = crypto.randomUUID();
+          window.localStorage.setItem(guestStorageKey, guestToken);
         }
-        if (!customerToken) throw new Error("Không thể khởi tạo phiên khách");
-        let { data: session } = await supabase.from("dining_sessions").select("id").eq("table_id", table.id).is("closed_at", null).maybeSingle();
-        if (!session) {
-          const created = await supabase.from("dining_sessions").insert({ table_id: table.id, customer_token: customerToken }).select("id").single();
-          if (created.error) throw created.error;
-          session = created.data;
+        let requestId = window.localStorage.getItem(requestStorageKey);
+        if (!requestId) {
+          requestId = crypto.randomUUID();
+          window.localStorage.setItem(requestStorageKey, requestId);
         }
-        const createdOrder = await supabase.from("orders").insert({ session_id: session.id, table_id: table.id, status: "pending", customer_token: customerToken }).select("id").single();
-        if (createdOrder.error) throw createdOrder.error;
-        const lines = cart.map((line) => ({ order_id: createdOrder.data.id, menu_item_id: line.item.id, quantity: line.quantity, note: line.note || null, unit_price: line.item.price, status: "pending" }));
-        const inserted = await supabase.from("order_items").insert(lines);
-        if (inserted.error) throw inserted.error;
+        const { error } = await supabase.rpc("place_guest_qr_order", {
+          p_table_token: tableToken,
+          p_guest_token: guestToken,
+          p_idempotency_key: requestId,
+          p_items: cart.map((line) => ({
+            menu_item_id: line.item.id,
+            quantity: line.quantity,
+            note: line.note.trim() || null,
+          })),
+        });
+        if (error) throw error;
+        window.localStorage.removeItem(requestStorageKey);
       }
       setCart([]);
       setDrawer(false);
