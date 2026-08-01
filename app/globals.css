@@ -104,6 +104,11 @@ a { color: inherit; text-decoration: none; }
 .checkout-summary strong { font-family: var(--font-serif); font-size: 25px; }
 .full { width: 100%; }
 .toast { position: fixed; top: 90px; left: 50%; transform: translateX(-50%); background: #35533c; color: white; padding: 12px 18px; border-radius: 999px; z-index: 70; font-size: 12px; }
+.guest-session-closed { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgba(18,16,15,.86); backdrop-filter: blur(10px); }
+.guest-session-closed > div { width: min(420px, 100%); padding: 42px 30px; border: 1px solid rgba(255,255,255,.14); border-radius: 28px; background: #171513; color: #fff; text-align: center; box-shadow: 0 28px 80px rgba(0,0,0,.4); }
+.guest-session-closed svg { width: 62px; height: 62px; margin-bottom: 18px; padding: 15px; border-radius: 50%; background: #f45108; }
+.guest-session-closed h2 { margin: 0 0 10px; font-size: clamp(28px, 8vw, 42px); }
+.guest-session-closed p { margin: 0; color: #c8c1bb; line-height: 1.6; }
 
 .admin-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-bottom: 28px; }
 .stats { display: flex; gap: 10px; }

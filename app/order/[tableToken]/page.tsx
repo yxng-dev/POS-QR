@@ -9,6 +9,7 @@ import type { Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
+type GuestOrderState = "available" | "open" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
@@ -22,6 +23,35 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [drawer, setDrawer] = useState(false);
   const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [guestState, setGuestState] = useState<GuestOrderState>("available");
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
+    let active = true;
+    const refreshState = async () => {
+      const guestToken = window.localStorage.getItem("humami-guest-token");
+      const { data } = await supabase.rpc("get_guest_qr_state", {
+        p_table_token: tableToken,
+        p_guest_token: guestToken,
+      });
+      if (!active || !data) return;
+      const nextState = (data as { state?: GuestOrderState }).state ?? "available";
+      setGuestState(nextState);
+      if (["payment_pending", "paying", "cleaning", "paid"].includes(nextState)) {
+        setCart([]);
+        setDrawer(false);
+      }
+    };
+    void refreshState();
+    const timer = window.setInterval(refreshState, 3000);
+    const onFocus = () => void refreshState();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [tableToken]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -43,6 +73,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const total = cart.reduce((sum, line) => sum + line.item.price * line.quantity, 0);
 
   function add(item: MenuItem) {
+    if (["payment_pending", "paying", "cleaning", "paid"].includes(guestState)) return;
     setCart((current) => {
       const found = current.find((line) => line.item.id === item.id);
       return found
@@ -87,6 +118,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         });
         if (error) throw error;
         window.localStorage.removeItem(requestStorageKey);
+        setGuestState("open");
       }
       setCart([]);
       setDrawer(false);
@@ -152,6 +184,8 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}
+      {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{locale === "vi" ? "Cảm ơn quý khách đã dùng bữa tại HUMAMI." : "Vielen Dank für Ihren Besuch bei HUMAMI."}</p></div></div>}
     </main>
   );
 }
