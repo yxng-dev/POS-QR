@@ -22,7 +22,6 @@ const [
   invoiceResult,
   printerResult,
   printJobResult,
-  auditResult,
   securityResult,
 ] = await Promise.all([
   client.from("staff").select("id,username,name,role,is_active").eq("id", login.data.user.id).maybeSingle(),
@@ -31,7 +30,6 @@ const [
   client.from("invoices").select("id", { count: "exact", head: true }),
   client.from("printers").select("id", { count: "exact", head: true }),
   client.from("print_jobs").select("id", { count: "exact", head: true }),
-  client.from("audit_logs").select("id", { count: "exact", head: true }),
   client.from("app_settings").select("value").eq("key", "security").maybeSingle(),
 ]);
 
@@ -46,7 +44,6 @@ const checks = {
   immutableInvoicesReadable: !invoiceResult.error,
   printersReadable: !printerResult.error,
   printQueueReadable: !printJobResult.error,
-  auditSchemaInstalled: !auditResult.error,
   idleTimeoutConfigured:
     !securityResult.error &&
     Number(securityResult.data?.value?.idle_timeout_minutes) >= 5,
@@ -60,7 +57,6 @@ const errors = Object.fromEntries(
     invoices: invoiceResult.error?.message,
     printers: printerResult.error?.message,
     print_jobs: printJobResult.error?.message,
-    audit_logs: auditResult.error?.message,
     security: securityResult.error?.message,
   }).filter(([, value]) => value),
 );
@@ -75,7 +71,6 @@ const report = {
     invoices: invoiceResult.count,
     printers: printerResult.count,
     printJobs: printJobResult.count,
-    auditLogs: auditResult.count,
   },
   errors,
   passed: Object.values(checks).every(Boolean),

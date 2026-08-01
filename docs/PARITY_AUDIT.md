@@ -13,7 +13,7 @@ Ngày audit code/data: 2026-07-30. Source đối chiếu: `D:\WEBAPP\POS-EXTRA-C
 | Menu CRUD Việt/Đức | `/admin`, storage `menu-images` | Đạt code/build |
 | Bàn/QR/trạng thái vận hành | `/admin/tables` | Đạt code/build |
 | Role database | migration 008, migration 011 và guards | Migration 011 chờ áp dụng |
-| Khóa user, đổi mật khẩu và audit log | API admin, migration 011, `/admin/audit` | Đạt code/build; chờ migration 011 |
+| Khóa user và đổi mật khẩu | API admin, migration 011 | Đạt code/build |
 | Báo cáo/cài đặt | migration 009, stats/settings | Đạt code/build |
 | Print queue/retry | migration 010, `bridge/main.mjs` | Đạt code; chờ máy thật |
 | Gửi Zalo | server API, không lộ token client | Chờ token/chat ID |

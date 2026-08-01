@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3, ChefHat, Grid2X2, History, LayoutGrid, Menu,
-  Settings, ShieldCheck, ShoppingCart, Table2, UserRound, Utensils,
+  Settings, ShoppingCart, Table2, UserRound, Utensils,
 } from "lucide-react";
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
@@ -27,7 +27,6 @@ const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: S
   { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid, roles: ["admin"] },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3, roles: ["admin"] },
   { href: "/admin/staff", label: "Nhân viên", icon: UserRound, roles: ["admin"] },
-  { href: "/admin/audit", label: "Nhật ký hệ thống", icon: ShieldCheck, roles: ["admin"] },
   { href: "/admin/settings", label: "Cấu hình", icon: Settings, roles: ["admin"] },
 ];
 
@@ -40,7 +39,6 @@ const allowedByPath: Record<string, StaffRole[]> = {
   "/admin/tables": ["admin"],
   "/admin/stats": ["admin"],
   "/admin/staff": ["admin"],
-  "/admin/audit": ["admin"],
   "/admin/settings": ["admin"],
 };
 

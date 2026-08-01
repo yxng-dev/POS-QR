@@ -18,21 +18,6 @@ async function clients(request: NextRequest) {
   return { admin, currentUserId: data.user.id };
 }
 
-async function audit(
-  context: NonNullable<Awaited<ReturnType<typeof clients>>>,
-  action: string,
-  entityId: string,
-  values?: Record<string, unknown>,
-) {
-  await context.admin.from("audit_logs").insert({
-    actor_id: context.currentUserId,
-    action,
-    entity_type: "staff",
-    entity_id: entityId,
-    new_data: values ?? null,
-  });
-}
-
 export async function POST(request: NextRequest) {
   const context = await clients(request);
   if (!context) return NextResponse.json({ error: "Unauthorized or server not configured" }, { status: 401 });
@@ -52,7 +37,6 @@ export async function POST(request: NextRequest) {
     await context.admin.auth.admin.deleteUser(created.data.user.id);
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
-  await audit(context, "create_account", created.data.user.id, { username, name: body.name, role: body.role });
   return NextResponse.json({ id: created.data.user.id, username, name: body.name, role: body.role });
 }
 
@@ -76,10 +60,6 @@ export async function PATCH(request: NextRequest) {
     const { error } = await context.admin.from("staff").update({ ...staffValues, updated_at: new Date().toISOString() }).eq("id", body.id);
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   }
-  await audit(context, body.password !== undefined ? "reset_password" : "update_account", body.id, {
-    ...staffValues,
-    password_changed: body.password !== undefined,
-  });
   return NextResponse.json({ ok: true });
 }
 
@@ -88,7 +68,6 @@ export async function DELETE(request: NextRequest) {
   if (!context) return NextResponse.json({ error: "Unauthorized or server not configured" }, { status: 401 });
   const body = await request.json() as { id?: string };
   if (!body.id || body.id === context.currentUserId) return NextResponse.json({ error: "Cannot delete this account" }, { status: 400 });
-  await audit(context, "delete_account", body.id);
   const result = await context.admin.auth.admin.deleteUser(body.id);
   return result.error ? NextResponse.json({ error: result.error.message }, { status: 400 }) : NextResponse.json({ ok: true });
 }
