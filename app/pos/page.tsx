@@ -318,9 +318,33 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   }
 
   async function submitKitchen(showConfirmation = true) {
-    if (!selectedOrder || !draftQty) return true;
+    if (!selectedOrder?.order_items.length) return false;
     setSavingId("submit");
     setMessage("");
+    if (!draftQty) {
+      const jobs = selectedOrder.order_items.map(item => {
+        const station = item.custom_kitchen_category ?? ((item.custom_item_type ?? item.menu_item?.item_type) === "DRINK" ? "BAR" : "KITCHEN");
+        return {
+          job_type: "kitchen" as const,
+          station,
+          order_id: selectedOrder.id,
+          payload: {
+            order_number: selectedOrder.order_number,
+            table: selectedTable?.number,
+            submitted_at: new Date().toISOString(),
+            item_name: item.custom_name ?? item.menu_item?.name,
+            quantity: item.quantity,
+            note: item.note,
+            station,
+            is_reprint: true,
+          },
+        };
+      });
+      const { error } = await supabase.from("print_jobs").insert(jobs);
+      setMessage(error ? error.message : tr(`Đã in lại ${jobs.length} món tới bếp / bar.`, `${jobs.length} Artikel erneut an Küche / Bar gedruckt.`));
+      setSavingId(null);
+      return !error;
+    }
     const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
     if (error) {
       setMessage(error.message);
@@ -458,6 +482,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   async function prepareCheckout() {
     if (!totalQty) return;
     if (draftQty > 0 && !(await submitKitchen(false))) return;
+    await printProvisional(false);
     openCheckout();
   }
 
@@ -517,7 +542,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setSavingId(null);
   }
 
-  async function printProvisional() {
+  async function printProvisional(showConfirmation = true) {
     if (!selectedOrder?.order_items.length) return;
     setSavingId("provisional");
     setMessage("");
@@ -541,7 +566,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       },
     }).select("id").single();
     if (error) setMessage(error.message);
-    else setMessage(tr(`Đã xếp hàng in tạm tính · Job ${data.id}`, `Proforma-Druck eingereiht · Job ${data.id}`));
+    else if (showConfirmation) setMessage(tr(`Đã xếp hàng in tạm tính · Job ${data.id}`, `Proforma-Druck eingereiht · Job ${data.id}`));
     setSavingId(null);
   }
 
@@ -689,7 +714,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           </div>
           {message && <p className="pos-error">{message}</p>}
           {!!totalQty && <><div className="pos-cart-billing"><span>{tr("Tạm tính", "Zwischensumme")}<b>{money(total)}</b></span><strong>{tr("Tổng cộng", "Gesamt")}<b>{money(total)}</b></strong></div>
-            <div className="pos-cart-action-grid"><button disabled={!draftQty || savingId === "submit"} onClick={() => submitKitchen()}><Utensils size={17} />{tr("Gửi Bếp / Bar", "Küche / Bar")}</button><button disabled={savingId === "provisional"} onClick={printProvisional}><Printer size={17} />{tr("Tạm tính", "Proforma")}</button></div>
+            <div className="pos-cart-action-grid"><button disabled={!selectedOrder?.order_items.length || savingId === "submit"} onClick={() => submitKitchen()}><Utensils size={17} />{tr("Gửi Bếp / Bar", "Küche / Bar")}</button><button disabled={savingId === "provisional"} onClick={() => printProvisional()}><Printer size={17} />{tr("Tạm tính", "Proforma")}</button></div>
             <div className="pos-primary-actions"><button className="pos-pay-button checkout" disabled={savingId === "submit" || savingId === "checkout"} onClick={prepareCheckout}><CircleDollarSign size={18} />{savingId === "submit" ? tr("Đang đồng bộ món…", "Artikel werden synchronisiert…") : tr("Thanh toán & in bill", "Bezahlen & Rechnung")}</button></div></>}
         </aside>
       </div>
