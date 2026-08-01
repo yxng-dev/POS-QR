@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
-  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, Utensils, X,
+  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, Trash2, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -345,7 +345,10 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       setSavingId(null);
       return !error;
     }
-    const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
+    const { error } = await supabase.rpc("submit_pos_order_safe", {
+      p_order_id: selectedOrder.id,
+      p_idempotency_key: crypto.randomUUID(),
+    });
     if (error) {
       setMessage(error.message);
       setSavingId(null);
@@ -421,11 +424,30 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setSavingId(null);
   }
 
+  async function voidSubmittedItem(line: PosItem) {
+    if (line.status === "confirmed") return;
+    const reason = window.prompt(tr(
+      "Nhập lý do hủy món đã gửi bếp/bar:",
+      "Grund für die Stornierung eingeben:",
+    ));
+    if (!reason?.trim()) return;
+    setSavingId(line.id);
+    setMessage("");
+    const { error } = await supabase.rpc("void_order_item", {
+      p_order_item_id: line.id,
+      p_quantity: line.quantity,
+      p_reason: reason.trim(),
+    });
+    if (error) setMessage(error.message);
+    else await refreshOperationsNow();
+    setSavingId(null);
+  }
+
   async function checkout() {
     if (!selectedOrder || !checkoutQuantity) return;
     setSavingId("checkout");
     setMessage("");
-    const { data, error } = await supabase.rpc("checkout_order_items", {
+    const { data, error } = await supabase.rpc("checkout_order_items_safe", {
       p_order_id: selectedOrder.id,
       p_items: checkoutLines.map(line => ({
         order_item_id: line.item.id,
@@ -436,6 +458,8 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       p_discount_percent: discountMode === "percent" ? discount : 0,
       p_discount_amount: discountMode === "amount" ? appliedDiscount : 0,
       p_cash_given: paymentMethod === "cash" ? cashGivenCents : 0,
+      p_idempotency_key: crypto.randomUUID(),
+      p_terminal_id: window.localStorage.getItem("humami-terminal-id") ?? "WEB-POS",
     });
     if (error) {
       setMessage(error.message);
@@ -482,6 +506,11 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   async function prepareCheckout() {
     if (!totalQty) return;
     if (draftQty > 0 && !(await submitKitchen(false))) return;
+    const { error } = await supabase.rpc("request_session_payment", { p_order_id: selectedOrder?.id });
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
     await printProvisional(false);
     openCheckout();
   }
@@ -708,7 +737,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               return <div className={`pos-cart-line pos-cart-line-legacy ${line.custom_name ? "custom" : ""}`} key={line.id}>
                 <div className="pos-cart-thumb" style={line.menu_item?.image_url ? { backgroundImage: `url("${line.menu_item.image_url}")` } : undefined}>{!line.menu_item?.image_url && <Utensils size={17} />}</div>
                 <div className="pos-cart-line-info"><b>{name}</b><span>{line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{line.status === "confirmed" && <em className="new-item">+ {line.quantity} {tr("món mới", "neu")}</em>}</span><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("+ Ghi chú…", "+ Notiz…")} defaultValue={line.note ?? ""} onBlur={event => event.target.value !== (line.note ?? "") && updateLine(line.quantity, event.target.value.trim() || null)} /></div>
-                <div className="pos-cart-line-controls"><div><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={12} /></button><b>{String(line.quantity).padStart(2, "0")}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={12} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div>
+                <div className="pos-cart-line-controls"><div>{line.status === "confirmed" ? <><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={12} /></button><b>{String(line.quantity).padStart(2, "0")}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={12} /></button></> : <><b>{String(line.quantity).padStart(2, "0")}</b><button className="pos-void-line" disabled={savingId === line.id} title={tr("Hủy món đã gửi", "Gesendeten Artikel stornieren")} onClick={() => voidSubmittedItem(line)}><Trash2 size={12} /></button></>}</div><strong>{money(line.quantity * line.unit_price)}</strong></div>
               </div>;
             })}
           </div>
