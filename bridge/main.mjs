@@ -1,5 +1,6 @@
 import { app, BrowserWindow } from "electron";
 import { createClient } from "@supabase/supabase-js";
+import { createServer } from "node:http";
 import "dotenv/config";
 
 const required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
@@ -12,7 +13,53 @@ const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SER
 });
 const bridgeId = process.env.HUMAMI_BRIDGE_ID || "humami-bridge";
 const pollInterval = Math.max(1000, Number(process.env.POLL_INTERVAL_MS || 2500));
+const discoveryPort = Math.max(1, Number(process.env.DISCOVERY_PORT || 17831));
 let busy = false;
+let discoveryWindow;
+
+function sendJson(response, status, payload) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Private-Network": "true",
+    "Cache-Control": "no-store",
+  });
+  response.end(JSON.stringify(payload));
+}
+
+function startDiscoveryServer() {
+  discoveryWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
+  const server = createServer(async (request, response) => {
+    if (request.method === "OPTIONS") return sendJson(response, 204, {});
+    if (request.method === "GET" && request.url === "/health") {
+      return sendJson(response, 200, { ok: true, bridge_id: bridgeId });
+    }
+    if (request.method === "GET" && request.url === "/printers") {
+      try {
+        const printers = await discoveryWindow.webContents.getPrintersAsync();
+        return sendJson(response, 200, {
+          ok: true,
+          printers: printers.map(printer => ({
+            name: printer.name,
+            display_name: printer.displayName || printer.name,
+            description: printer.description || "",
+            status: printer.status,
+            is_default: Boolean(printer.isDefault),
+          })),
+        });
+      } catch (error) {
+        return sendJson(response, 500, { ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return sendJson(response, 404, { ok: false, error: "Not found" });
+  });
+  server.listen(discoveryPort, "127.0.0.1", () => {
+    console.log(`[Humami Bridge] printer discovery: http://127.0.0.1:${discoveryPort}`);
+  });
+  server.on("error", error => console.error("[Humami Bridge] discovery server", error));
+}
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -92,6 +139,7 @@ async function poll() {
 
 app.whenReady().then(() => {
   console.log(`[Humami Bridge] ${bridgeId} started`);
+  startDiscoveryServer();
   poll();
   setInterval(poll, pollInterval);
 });

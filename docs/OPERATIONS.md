@@ -4,7 +4,7 @@
 
 1. Kiểm tra Vercel production mở được `/login`.
 2. Mở Local Print Bridge trên máy thu ngân và xác nhận không có lỗi kết nối.
-3. Trong Admin → Cài đặt → Máy in, kiểm tra đúng tên máy in Windows và station.
+3. Trong Admin → Cài đặt → Máy in, bấm **Quét máy in Windows**. Print Bridge cung cấp danh sách máy in cục bộ qua `http://127.0.0.1:17831`; vẫn có thể nhập tên thiết bị thủ công nếu cần.
 4. Đăng nhập thử một tài khoản waiter và kitchen; tạo một order kiểm tra rồi hủy.
 
 ## Kết ca
