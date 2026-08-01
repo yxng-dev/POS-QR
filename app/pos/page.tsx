@@ -55,6 +55,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const cachedCatalog = cache.get("pos:catalog") as { categories: Category[]; menu: MenuItem[] } | undefined;
   const [tables, setTables] = useState<TableRow[]>(cachedOperations?.tables ?? []);
   const [orders, setOrders] = useState<PosOrder[]>(cachedOperations?.orders ?? []);
+  const [operationsReady, setOperationsReady] = useState(false);
   const [categories, setCategories] = useState<Category[]>(cachedCatalog?.categories ?? []);
   const [menu, setMenu] = useState<MenuItem[]>(cachedCatalog?.menu ?? []);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -109,12 +110,16 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     cache.set("pos:operations", { tables: tableRows, orders: orderRows });
     if (!initialTableResolved.current && tableRows.length) {
       initialTableResolved.current = true;
-      if (floorOnly) return;
+      if (floorOnly) {
+        setOperationsReady(true);
+        return;
+      }
       const storedTableId = window.localStorage.getItem("humami-pos-table");
       const storedTable = tableRows.find(table => table.id === storedTableId);
       const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
       selectTable((storedTable ?? occupiedTable ?? tableRows[0]).id);
     }
+    setOperationsReady(true);
   }, [cache, floorOnly, selectTable]);
 
   const loadCatalog = useCallback(async () => {
@@ -575,6 +580,10 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const quantity = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity, 0);
     const amount = (order?.order_items ?? []).reduce((sum, item) => sum + item.quantity * item.unit_price, 0);
     return { order, quantity, amount };
+  }
+
+  if (!operationsReady) {
+    return <main className="pos-shell pos-loading-shell"><span className="brand">HUMAMI<span>●</span></span><p>{tr("Đang mở khu vực bán hàng…", "Kassenbereich wird geöffnet…")}</p></main>;
   }
 
   if (!selectedTable) {
