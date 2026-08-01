@@ -4,10 +4,9 @@ import { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BarChart3, ChefHat, Grid2X2, History, LayoutGrid, LogOut, Menu,
-  Printer, Settings, ShieldCheck, ShoppingCart, Table2, UserRound, Utensils,
+  BarChart3, ChefHat, Grid2X2, History, LayoutGrid, Menu,
+  Settings, ShieldCheck, ShoppingCart, Table2, UserRound, Utensils,
 } from "lucide-react";
-import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
 
@@ -69,11 +68,6 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
                 <Icon size={href === "/admin" ? 23 : 21} />
               </Link>;
             })}
-            {staff.role === "admin" && <Link href="/admin/settings" className="printer-online" title="Máy in" aria-label="Máy in" prefetch><Printer size={20} /><i /></Link>}
-          </div>
-          <div className="pos-rail-foot">
-            <LanguageSwitcher />
-            <button onClick={signOut} title="Đăng xuất" aria-label="Đăng xuất"><LogOut size={21} /></button>
           </div>
         </nav>
         <section className={isAdminPage ? "workspace-body pos-module-content" : "workspace-body"}>
