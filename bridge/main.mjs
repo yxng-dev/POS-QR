@@ -91,7 +91,7 @@ async function jobHtml(job) {
     subtotal: money(payload.subtotal), discount: money(payload.discount_amount), total: money(payload.total),
     footer: language === "de" ? receipt.footer_de || "Vielen Dank!" : receipt.footer_vi || "Cảm ơn quý khách!",
   };
-  if (Array.isArray(receipt.report_blocks) && receipt.report_blocks.length) {
+  if (Array.isArray(receipt.report_blocks)) {
     const html = receipt.report_blocks.filter(block => block.visible !== false).map(block => {
       const label = language === "de" ? block.label_de : block.label_vi;
       const type = block.type || block.id;
