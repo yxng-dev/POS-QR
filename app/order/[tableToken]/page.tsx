@@ -24,6 +24,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [guestState, setGuestState] = useState<GuestOrderState>("available");
+  const [guestTableStatus, setGuestTableStatus] = useState("available");
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
@@ -36,6 +37,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       });
       if (!active || !data) return;
       const nextState = (data as { state?: GuestOrderState }).state ?? "available";
+      setGuestTableStatus((data as { table_status?: string }).table_status ?? "available");
       setGuestState(nextState);
       if (["payment_pending", "paying", "cleaning", "paid"].includes(nextState)) {
         setCart([]);
@@ -88,6 +90,15 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     setCart((current) => current
       .map((line) => line.item.id === id ? { ...line, quantity: line.quantity + delta } : line)
       .filter((line) => line.quantity > 0));
+  }
+
+  function startNewVisit() {
+    window.localStorage.setItem("humami-guest-token", crypto.randomUUID());
+    window.localStorage.removeItem(`humami-pending-order:${tableToken}`);
+    setCart([]);
+    setDrawer(false);
+    setToast("");
+    setGuestState("available");
   }
 
   async function submitOrder() {
@@ -185,7 +196,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       )}
       {toast && <div className="toast">{toast}</div>}
       {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}
-      {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{locale === "vi" ? "Cảm ơn quý khách đã dùng bữa tại HUMAMI." : "Vielen Dank für Ihren Besuch bei HUMAMI."}</p></div></div>}
+      {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{guestTableStatus === "available" ? (locale === "vi" ? "Bàn đã sẵn sàng. Bạn có thể bắt đầu một lượt gọi món hoàn toàn mới." : "Der Tisch ist bereit. Sie können eine neue Bestellung beginnen.") : (locale === "vi" ? "Cảm ơn quý khách. Vui lòng chờ nhân viên chuẩn bị lại bàn nếu muốn gọi lượt mới." : "Vielen Dank. Bitte warten Sie, bis der Tisch wieder freigegeben wurde.")}</p>{guestTableStatus === "available" && <button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu lượt gọi món mới" : "Neue Bestellung beginnen"}</button>}</div></div>}
     </main>
   );
 }
