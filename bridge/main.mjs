@@ -72,17 +72,31 @@ function money(cents) {
   return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(Number(cents || 0) / 100);
 }
 
-function legacyHtml(job) {
+async function jobHtml(job) {
   const payload = job.payload || {};
   if (job.job_type === "kitchen") {
     return `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>${escapeHtml(payload.station)} · Tisch ${escapeHtml(payload.table)}</h1><div class="meta">Order #${escapeHtml(payload.order_number)}</div><div class="item">${escapeHtml(payload.quantity)} × ${escapeHtml(payload.item_name)}</div>${payload.note ? `<div class="note">${escapeHtml(payload.note)}</div>` : ""}</body></html>`;
   }
   const items = Array.isArray(payload.items) ? payload.items : [];
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>HUMAMI</h1><p class="center">SUSHI BAR</p><div>Rechnung #${escapeHtml(payload.invoice_number)} · Tisch ${escapeHtml(payload.table)}</div>${items.map(item => `<div class="row"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</span><b>${money(item.line_total)}</b></div>`).join("")}<div class="row"><span>Zwischensumme</span><b>${money(payload.subtotal)}</b></div><div class="row"><span>Rabatt</span><b>− ${money(payload.discount_amount)}</b></div><div class="row total"><span>Gesamt</span><b>${money(payload.total)}</b></div><p class="center">Vielen Dank!</p></body></html>`;
+  const { data: settings } = await supabase.from("app_settings").select("key,value").in("key", ["receipt", "store_profile"]);
+  const receipt = settings?.find(row => row.key === "receipt")?.value || {};
+  const store = settings?.find(row => row.key === "store_profile")?.value || {};
+  const defaultTemplate = `<div class="brand">{{store_name}}</div><div class="subtitle">{{store_subtitle}}</div><div class="meta">Bill #{{invoice_number}} · Bàn {{table}}</div><div class="items">{{items}}</div><div class="row"><span>Tạm tính</span><b>{{subtotal}}</b></div><div class="row"><span>Giảm giá</span><b>- {{discount}}</b></div><div class="row grand-total"><span>Tổng cộng</span><b>{{total}}</b></div><div class="footer">{{footer}}</div>`;
+  const defaultCss = `.brand{text-align:center;font-size:24px;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:8px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed #999}.grand-total{font-size:18px;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}`;
+  const itemRows = items.map(item => `<div class="item"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</span><b>${money(item.line_total)}</b></div>`).join("");
+  const language = payload.locale || receipt.default_language || "vi";
+  const values = {
+    store_name: store.name || "HUMAMI", store_subtitle: store.subtitle || "SUSHI BAR",
+    invoice_number: payload.invoice_number || payload.order_number || "", table: payload.table || "",
+    subtotal: money(payload.subtotal), discount: money(payload.discount_amount), total: money(payload.total),
+    footer: language === "de" ? receipt.footer_de || "Vielen Dank!" : receipt.footer_vi || "Cảm ơn quý khách!",
+  };
+  const html = String(receipt.template_html || defaultTemplate).replace(/{{items}}/g, itemRows).replace(/{{(\w+)}}/g, (_, key) => escapeHtml(values[key] ?? ""));
+  return { html, css: String(receipt.template_css || defaultCss) };
 }
 
-function wrapPrintHtml(html, paperWidth) {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${paperWidth}mm auto;margin:0}*{box-sizing:border-box}html,body{width:${paperWidth}mm;margin:0;padding:0;background:#fff;color:#000}body{font:12px Arial,sans-serif}#print-content{width:${paperWidth}mm;padding:4mm}h1{text-align:center;letter-spacing:2px}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed}.total{font-size:18px;font-weight:800;border-top:2px solid;margin-top:8px;padding-top:8px}.center{text-align:center}.meta{border-block:2px solid;padding:7px 0}.item{font-size:22px;font-weight:700;margin:16px 0}.note{border:2px solid;padding:8px;font-weight:700}</style></head><body><div id="print-content">${html}</div></body></html>`;
+function wrapPrintHtml(html, paperWidth, customCss = "") {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${paperWidth}mm auto;margin:0}*{box-sizing:border-box}html,body{width:${paperWidth}mm;margin:0;padding:0;background:#fff;color:#000}body{font:12px Arial,sans-serif}#print-content{width:${paperWidth}mm;padding:4mm}h1{text-align:center;letter-spacing:2px}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed}.total{font-size:18px;font-weight:800;border-top:2px solid;margin-top:8px;padding-top:8px}.center{text-align:center}.meta{border-block:2px solid;padding:7px 0}.item{font-size:22px;font-weight:700;margin:16px 0}.note{border:2px solid;padding:8px;font-weight:700}${customCss}</style></head><body><div id="print-content">${html}</div></body></html>`;
 }
 
 async function resolvePrinter(job) {
@@ -108,10 +122,11 @@ async function silentPrint(job) {
   if (!printer) throw new Error(`No active printer for station ${job.station}`);
   const paperWidth = Number(printer.paper_width_mm) === 58 ? 58 : 80;
   const suppliedHtml = job.html || job.payload?.html;
-  const body = suppliedHtml || legacyHtml(job).replace(/^.*?<body>/s, "").replace(/<\/body>.*$/s, "");
+  const rendered = suppliedHtml ? { html: suppliedHtml, css: "" } : await jobHtml(job);
+  const body = rendered.html.replace(/^.*?<body>/s, "").replace(/<\/body>.*$/s, "");
   const printWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   try {
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(wrapPrintHtml(body, paperWidth))}`);
+    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(wrapPrintHtml(body, paperWidth, rendered.css))}`);
     if (/microsoft print to pdf/i.test(printer.device_name)) {
       const outputDir = join(app.getPath("downloads"), "Humami Print Tests");
       const outputPath = join(outputDir, `${job.job_type || "print"}-${job.id}.pdf`);
