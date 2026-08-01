@@ -665,7 +665,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         </section>
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
           <div className="pos-cart-head">
-            <div><small>ORDER #{selectedOrder?.order_number ?? "—"}</small><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2></div>
+            <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small></div>
             <div className="pos-cart-head-actions">
               {!!selectedOrder?.order_items.length && <button className="transfer-action" title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>}
               <button className="custom-action" title={tr("Món ngoài menu", "Außerhalb Speisekarte")} onClick={() => { setMessage(""); setCustomLineOpen(true); }}><ClipboardPlus size={19} /></button>
@@ -673,10 +673,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
             </div>
             <button className="pos-cart-mobile-close" onClick={() => setMobileCart(false)}>×</button>
           </div>
-          {!!selectedOrder?.order_items.length && <div className="pos-table-actions">
-            <label><span>{tr("Trạng thái đơn", "Bestellstatus")}</span><select aria-label={tr("Trạng thái đơn", "Bestellstatus")} value={selectedOrder.status} disabled={savingId === "order-status"} onChange={event => updateOrderStatus(event.target.value as OrderStatus)}><option value="pending">pending</option><option value="confirmed">confirmed</option><option value="cooking">cooking</option><option value="ready">ready</option><option value="served">served</option><option value="cancelled">cancelled</option></select></label>
-            {staff?.role === "admin" && <button className="pos-reset-order" title={tr("Hủy order và giải phóng bàn", "Bestellung stornieren")} disabled={savingId === "order-status"} onClick={resetTable}><RotateCcw size={14} />{tr("Reset bàn", "Tisch resetten")}</button>}
-          </div>}
           <div className="pos-cart-lines">
             {!selectedOrder?.order_items.length && <div className="pos-cart-empty"><ShoppingCart size={28} /><p>{tr("Chưa có món nào", "Noch keine Gerichte")}</p></div>}
             {selectedOrder?.order_items.map(line => {
@@ -684,18 +680,17 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               const updateLine = (quantity: number, note?: string | null) => line.menu_item
                 ? setQuantity(line.menu_item, quantity, note)
                 : setCustomQuantity(line, quantity, note);
-              return <div className={`pos-cart-line ${line.custom_name ? "custom" : ""}`} key={line.id}><div><b>{name}</b><small>{line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{money(line.unit_price)} · {line.status}</small></div><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("Ghi chú món…", "Notiz zum Gericht…")} defaultValue={line.note ?? ""} onBlur={event => event.target.value !== (line.note ?? "") && updateLine(line.quantity, event.target.value.trim() || null)} /><div className="pos-cart-line-bottom"><div className="pos-qty"><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={14} /></button><b>{line.quantity}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={14} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div></div>;
+              return <div className={`pos-cart-line pos-cart-line-legacy ${line.custom_name ? "custom" : ""}`} key={line.id}>
+                <div className="pos-cart-thumb" style={line.menu_item?.image_url ? { backgroundImage: `url("${line.menu_item.image_url}")` } : undefined}>{!line.menu_item?.image_url && <Utensils size={17} />}</div>
+                <div className="pos-cart-line-info"><b>{name}</b><span>{line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{line.status === "confirmed" && <em className="new-item">+ {line.quantity} {tr("món mới", "neu")}</em>}</span><input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("+ Ghi chú…", "+ Notiz…")} defaultValue={line.note ?? ""} onBlur={event => event.target.value !== (line.note ?? "") && updateLine(line.quantity, event.target.value.trim() || null)} /></div>
+                <div className="pos-cart-line-controls"><div><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={12} /></button><b>{String(line.quantity).padStart(2, "0")}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={12} /></button></div><strong>{money(line.quantity * line.unit_price)}</strong></div>
+              </div>;
             })}
           </div>
           {message && <p className="pos-error">{message}</p>}
-          <div className="pos-cart-summary"><span>{tr("Tổng cộng", "Gesamt")}<small>{totalQty} {tr("món", "Gerichte")}</small></span><strong>{money(total)}</strong></div>
-          {!!totalQty && <div className="pos-cart-secondary-actions">
-            <button disabled={savingId === "provisional"} onClick={printProvisional}><Printer size={17} />{savingId === "provisional" ? "…" : tr("Tạm tính", "Proforma")}</button>
-          </div>}
-          {!!totalQty && <div className="pos-primary-actions">
-            {draftQty > 0 && <button className="pos-pay-button" disabled={savingId === "submit"} onClick={() => submitKitchen()}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>}
-            <button className="pos-pay-button checkout" disabled={savingId === "submit" || savingId === "checkout"} onClick={prepareCheckout}><CircleDollarSign size={18} />{savingId === "submit" ? tr("Đang đồng bộ món…", "Artikel werden synchronisiert…") : tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
-          </div>}
+          {!!totalQty && <><div className="pos-cart-billing"><span>{tr("Tạm tính", "Zwischensumme")}<b>{money(total)}</b></span><strong>{tr("Tổng cộng", "Gesamt")}<b>{money(total)}</b></strong></div>
+            <div className="pos-cart-action-grid"><button disabled={!draftQty || savingId === "submit"} onClick={() => submitKitchen()}><Utensils size={17} />{tr("Gửi Bếp / Bar", "Küche / Bar")}</button><button disabled={savingId === "provisional"} onClick={printProvisional}><Printer size={17} />{tr("Tạm tính", "Proforma")}</button></div>
+            <div className="pos-primary-actions"><button className="pos-pay-button checkout" disabled={savingId === "submit" || savingId === "checkout"} onClick={prepareCheckout}><CircleDollarSign size={18} />{savingId === "submit" ? tr("Đang đồng bộ món…", "Artikel werden synchronisiert…") : tr("Thanh toán & in bill", "Bezahlen & Rechnung")}</button></div></>}
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}
