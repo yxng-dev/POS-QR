@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3, ChefHat, Grid2X2, History, LayoutGrid, LogOut, Menu,
-  Printer, Settings, ShieldCheck, UserRound, Utensils,
+  Printer, Settings, ShieldCheck, ShoppingCart, Table2, UserRound, Utensils,
 } from "lucide-react";
 import { LanguageSwitcher } from "@/lib/i18n";
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
@@ -20,7 +20,8 @@ type WorkspaceSession = {
 const WorkspaceSessionContext = createContext<WorkspaceSession | null>(null);
 
 const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: StaffRole[] }> = [
-  { href: "/pos", label: "POS tại quầy", icon: Grid2X2, roles: ["admin", "waiter", "cashier"] },
+  { href: "/tables", label: "Sơ đồ bàn", icon: Table2, roles: ["admin", "waiter", "cashier"] },
+  { href: "/pos", label: "Gọi món POS", icon: ShoppingCart, roles: ["admin", "waiter", "cashier"] },
   { href: "/kitchen", label: "Màn hình bếp", icon: ChefHat, roles: ["admin", "kitchen"] },
   { href: "/admin", label: "Thực đơn", icon: Utensils, roles: ["admin"] },
   { href: "/admin/history", label: "Lịch sử hóa đơn", icon: History, roles: ["admin", "cashier"] },
@@ -32,6 +33,7 @@ const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: S
 ];
 
 const allowedByPath: Record<string, StaffRole[]> = {
+  "/tables": ["admin", "waiter", "cashier"],
   "/pos": ["admin", "waiter", "cashier"],
   "/kitchen": ["admin", "kitchen"],
   "/admin": ["admin"],
@@ -59,7 +61,7 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
     <WorkspaceSessionContext.Provider value={{ staff, signOut, cache }}>
       <main className="workspace-shell">
         <nav className="pos-legacy-rail" aria-label="Điều hướng POS">
-          <Link className="pos-rail-menu" href="/pos" title="POS"><Menu size={23} /></Link>
+          <Link className="pos-rail-menu" href="/tables" title="Sơ đồ bàn"><Menu size={23} /></Link>
           <div className="pos-rail-main">
             {visibleLinks.map(({ href, label, icon: Icon }) => {
               const active = href === "/admin" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
@@ -84,7 +86,7 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
 
 export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isWorkspace = pathname === "/pos" || pathname === "/kitchen" || pathname.startsWith("/admin");
+  const isWorkspace = pathname === "/tables" || pathname === "/pos" || pathname === "/kitchen" || pathname.startsWith("/admin");
   if (!isWorkspace) return children;
   return <AuthenticatedWorkspace pathname={pathname}>{children}</AuthenticatedWorkspace>;
 }

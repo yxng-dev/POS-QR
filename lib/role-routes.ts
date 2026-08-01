@@ -5,10 +5,10 @@ export function homeForRole(role: StaffRole) {
     case "kitchen":
       return "/kitchen";
     case "waiter":
-      return "/pos";
+      return "/tables";
     case "cashier":
-      return "/pos";
+      return "/tables";
     default:
-      return "/pos";
+      return "/tables";
   }
 }

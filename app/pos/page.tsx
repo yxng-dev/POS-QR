@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
   Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
@@ -45,7 +46,8 @@ type KitchenCategory = { id: string; label_vi: string; label_de: string; printer
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
-export default function PosPage() {
+export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
+  const router = useRouter();
   const { locale } = useI18n();
   const { staff, signOut, cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
@@ -87,9 +89,10 @@ export default function PosPage() {
   const initialTableResolved = useRef(false);
 
   const selectTable = useCallback((tableId: string) => {
-    setSelectedTableId(tableId);
     window.localStorage.setItem("humami-pos-table", tableId);
-  }, []);
+    if (floorOnly) router.push("/pos");
+    else setSelectedTableId(tableId);
+  }, [floorOnly, router]);
 
   const loadOperations = useCallback(async () => {
     const [tableResult, orderResult] = await Promise.all([
@@ -106,12 +109,13 @@ export default function PosPage() {
     cache.set("pos:operations", { tables: tableRows, orders: orderRows });
     if (!initialTableResolved.current && tableRows.length) {
       initialTableResolved.current = true;
+      if (floorOnly) return;
       const storedTableId = window.localStorage.getItem("humami-pos-table");
       const storedTable = tableRows.find(table => table.id === storedTableId);
       const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
       selectTable((storedTable ?? occupiedTable ?? tableRows[0]).id);
     }
-  }, [cache, selectTable]);
+  }, [cache, floorOnly, selectTable]);
 
   const loadCatalog = useCallback(async () => {
     const [categoryResult, menuResult, kitchenResult] = await Promise.all([
@@ -421,7 +425,7 @@ export default function PosPage() {
         table.id === selectedOrder.table_id ? { ...table, status: "cleaning" } : table
       ));
       window.localStorage.removeItem("humami-pos-table");
-      setSelectedTableId(null);
+      router.push("/tables");
       scheduleOperationsRefresh();
     } else {
       await refreshOperationsNow();
@@ -559,7 +563,7 @@ export default function PosPage() {
     else {
       if (status === "cancelled") {
         window.localStorage.removeItem("humami-pos-table");
-        setSelectedTableId(null);
+        router.push("/tables");
       }
       await refreshOperationsNow();
     }
@@ -610,14 +614,14 @@ export default function PosPage() {
   return (
     <main className="pos-shell pos-order-shell">
       <header className="pos-topbar">
-        <div className="pos-order-title"><button onClick={() => setSelectedTableId(null)}><ArrowLeft size={18} /></button><span><small>{tr("Đang phục vụ", "In Bedienung")}</small><b>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</b></span></div>
+        <div className="pos-order-title"><button onClick={() => router.push("/tables")}><ArrowLeft size={18} /></button><span><small>{tr("Đang phục vụ", "In Bedienung")}</small><b>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</b></span></div>
         <div className="pos-user"><LanguageSwitcher /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
       </header>
       <div className="pos-workspace">
         <section className="pos-menu-panel">
           <div className="pos-menu-tools">
             <div className="pos-search"><Search size={17} /><input placeholder={tr("Tìm món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></div>
-            <button className="pos-floor-button" onClick={() => setSelectedTableId(null)}><Grid2X2 size={17} />{tr("Sơ đồ bàn", "Tischplan")}</button>
+            <button className="pos-floor-button" onClick={() => router.push("/tables")}><Grid2X2 size={17} />{tr("Sơ đồ bàn", "Tischplan")}</button>
           </div>
           <div className="pos-category-tabs">
             <button className={categoryId === "all" ? "active" : ""} onClick={() => setCategoryId("all")}>{tr("Tất cả", "Alle")}</button>
@@ -776,4 +780,8 @@ export default function PosPage() {
       </div>}
     </main>
   );
+}
+
+export default function PosPage() {
+  return <PosWorkspace />;
 }
