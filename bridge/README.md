@@ -31,6 +31,8 @@ Với schema hiện tại, các trường trên có thể nằm trong `payload`.
 
 Chạy `npm run build:win`. Installer được tạo trong `bridge/dist`. Sau khi chạy, bridge nằm ở system tray và tự khởi động cùng Windows.
 
-Với bản đã cài, tạo file `%APPDATA%/humami-print-bridge/.env` theo mẫu `.env.example`, sau đó thoát và mở lại bridge. Menu tray có nút **Mở thư mục cấu hình** để mở đúng vị trí này. Secret chỉ nằm trên máy Windows, không được đóng gói vào installer hay đẩy lên Git.
+Với bản đã cài, tạo file `%APPDATA%/humami-print-bridge/.env` theo mẫu `.env.example`, sau đó thoát và mở lại bridge. Menu tray có nút **Mở thư mục cấu hình** để mở đúng vị trí này. Bridge mặc định đăng nhập bằng tài khoản staff/admin và publishable key; không cần lưu service-role key trên máy.
+
+Khi chọn `Microsoft Print to PDF`, bridge tự lưu file vào `%USERPROFILE%/Downloads/Humami Print Tests` để test silent print mà không mở hộp thoại Save As.
 
 Log nằm tại `%APPDATA%/humami-print-bridge/logs/bridge.log`. Local API dùng cho trang cấu hình: `http://127.0.0.1:17831`.

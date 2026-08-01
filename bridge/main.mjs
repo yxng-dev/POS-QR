@@ -1,21 +1,28 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, shell } from "electron";
 import { createClient } from "@supabase/supabase-js";
 import { createServer } from "node:http";
-import { appendFile, mkdir, rename, stat } from "node:fs/promises";
+import { appendFile, mkdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { config as loadEnv } from "dotenv";
 
 loadEnv();
 loadEnv({ path: join(app.getPath("userData"), ".env"), override: true });
-const required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"];
-const missingConfig = required.filter(key => !process.env[key]);
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY;
+const usesStaffLogin = !process.env.SUPABASE_SERVICE_ROLE_KEY;
+const missingConfig = [
+  ...(!supabaseUrl ? ["SUPABASE_URL"] : []),
+  ...(!supabaseKey ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
+  ...(usesStaffLogin && !process.env.BRIDGE_USERNAME ? ["BRIDGE_USERNAME"] : []),
+  ...(usesStaffLogin && !process.env.BRIDGE_PASSWORD ? ["BRIDGE_PASSWORD"] : []),
+];
 
 const bridgeId = process.env.HUMAMI_BRIDGE_ID || "humami-bridge";
 const discoveryPort = Math.max(1, Number(process.env.DISCOVERY_PORT || 17831));
 const heartbeatMs = Math.max(5000, Number(process.env.HEARTBEAT_INTERVAL_MS || 15000));
 const recoveryMs = Math.max(10000, Number(process.env.RECOVERY_INTERVAL_MS || 30000));
 const reconnectDelays = [1000, 2000, 5000, 10000, 30000];
-const supabase = missingConfig.length ? null : createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+const supabase = missingConfig.length ? null : createClient(supabaseUrl, supabaseKey, {
   auth: { persistSession: false, autoRefreshToken: false },
   realtime: {
     heartbeatIntervalMs: heartbeatMs,
@@ -100,6 +107,14 @@ async function silentPrint(job) {
   const printWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   try {
     await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(wrapPrintHtml(body, paperWidth))}`);
+    if (/microsoft print to pdf/i.test(printer.device_name)) {
+      const outputDir = join(app.getPath("downloads"), "Humami Print Tests");
+      const outputPath = join(outputDir, `${job.job_type || "print"}-${job.id}.pdf`);
+      await mkdir(outputDir, { recursive: true });
+      const pdf = await printWindow.webContents.printToPDF({ printBackground: true, pageSize: { width: paperWidth * 1000, height: 297000 }, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      await writeFile(outputPath, pdf);
+      return { device_name: printer.device_name, paper_width_mm: paperWidth, output_path: outputPath };
+    }
     await new Promise((resolve, reject) => printWindow.webContents.print({
       silent: true,
       printBackground: true,
@@ -111,6 +126,15 @@ async function silentPrint(job) {
     printWindow.destroy();
   }
   return { device_name: printer.device_name, paper_width_mm: paperWidth };
+}
+
+async function authenticate() {
+  if (!supabase || !usesStaffLogin) return;
+  const normalized = process.env.BRIDGE_USERNAME.trim().toLowerCase();
+  const email = normalized.includes("@") ? normalized : `${normalized}@staff.humami.de`;
+  const { error } = await supabase.auth.signInWithPassword({ email, password: process.env.BRIDGE_PASSWORD });
+  if (error) throw new Error(`Bridge login failed: ${error.message}`);
+  await log("info", "bridge account authenticated", { username: normalized });
 }
 
 function enqueue(job) {
@@ -245,7 +269,15 @@ app.whenReady().then(async () => {
   if (missingConfig.length) {
     connectionStatus = "configuration_error";
     await log("error", "missing configuration", { keys: missingConfig, config_file: join(app.getPath("userData"), ".env") });
-  } else connectRealtime();
+  } else {
+    try {
+      await authenticate();
+      connectRealtime();
+    } catch (error) {
+      connectionStatus = "authentication_error";
+      await log("error", "authentication failed", { error: errorText(error) });
+    }
+  }
   setInterval(() => { if (connectionStatus === "subscribed" && realtimeChannel) void realtimeChannel.track({ bridge_id: bridgeId, status: "online", at: new Date().toISOString() }); }, heartbeatMs);
   setInterval(() => void recoverQueuedJobs(), recoveryMs);
   await log("info", "bridge started", { bridge_id: bridgeId, version: app.getVersion() });
