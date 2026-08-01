@@ -82,7 +82,7 @@ function legacyHtml(job) {
 }
 
 function wrapPrintHtml(html, paperWidth) {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${paperWidth}mm auto;margin:0}*{box-sizing:border-box}html,body{width:${paperWidth}mm;margin:0;padding:0;background:#fff;color:#000}body{font:12px Arial,sans-serif;padding:4mm}h1{text-align:center;letter-spacing:2px}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed}.total{font-size:18px;font-weight:800;border-top:2px solid;margin-top:8px;padding-top:8px}.center{text-align:center}.meta{border-block:2px solid;padding:7px 0}.item{font-size:22px;font-weight:700;margin:16px 0}.note{border:2px solid;padding:8px;font-weight:700}</style></head><body>${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${paperWidth}mm auto;margin:0}*{box-sizing:border-box}html,body{width:${paperWidth}mm;margin:0;padding:0;background:#fff;color:#000}body{font:12px Arial,sans-serif}#print-content{width:${paperWidth}mm;padding:4mm}h1{text-align:center;letter-spacing:2px}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed}.total{font-size:18px;font-weight:800;border-top:2px solid;margin-top:8px;padding-top:8px}.center{text-align:center}.meta{border-block:2px solid;padding:7px 0}.item{font-size:22px;font-weight:700;margin:16px 0}.note{border:2px solid;padding:8px;font-weight:700}</style></head><body><div id="print-content">${html}</div></body></html>`;
 }
 
 async function resolvePrinter(job) {
@@ -95,7 +95,12 @@ async function resolvePrinter(job) {
     if (data?.is_active) return data;
   }
   const { data } = await supabase.from("printers").select("*").eq("station", job.station).eq("is_active", true).limit(1).maybeSingle();
-  return data;
+  if (data) return data;
+  if (job.station === "BAR") {
+    const { data: kitchenPrinter } = await supabase.from("printers").select("*").eq("station", "KITCHEN").eq("is_active", true).limit(1).maybeSingle();
+    return kitchenPrinter;
+  }
+  return null;
 }
 
 async function silentPrint(job) {
@@ -111,7 +116,10 @@ async function silentPrint(job) {
       const outputDir = join(app.getPath("downloads"), "Humami Print Tests");
       const outputPath = join(outputDir, `${job.job_type || "print"}-${job.id}.pdf`);
       await mkdir(outputDir, { recursive: true });
-      const pdf = await printWindow.webContents.printToPDF({ printBackground: true, pageSize: { width: paperWidth * 1000, height: 297000 }, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      const contentHeightPixels = await printWindow.webContents.executeJavaScript("document.getElementById('print-content').getBoundingClientRect().height");
+      const pageWidthInches = paperWidth / 25.4;
+      const pageHeightInches = Math.max(2, Number(contentHeightPixels || 192) / 96);
+      const pdf = await printWindow.webContents.printToPDF({ printBackground: true, pageSize: { width: pageWidthInches, height: pageHeightInches }, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
       await writeFile(outputPath, pdf);
       return { device_name: printer.device_name, paper_width_mm: paperWidth, output_path: outputPath };
     }

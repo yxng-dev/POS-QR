@@ -59,6 +59,8 @@ export default function SettingsPage() {
 
   async function addPrinter() {
     if (!newPrinter.name.trim() || !newPrinter.device_name.trim()) return;
+    const { error: deactivateError } = await supabase.from("printers").update({ is_active: false }).eq("station", newPrinter.station).eq("is_active", true);
+    if (deactivateError) { setMessage(deactivateError.message); return; }
     const { error } = await supabase.from("printers").insert(newPrinter);
     if (error) setMessage(error.message);
     else { setNewPrinter({ name: "", station: "CASHIER", device_name: "", paper_width_mm: 80 }); await load(); }
@@ -98,6 +100,10 @@ export default function SettingsPage() {
   }
 
   async function togglePrinter(row: PrinterRow) {
+    if (!row.is_active) {
+      const { error: deactivateError } = await supabase.from("printers").update({ is_active: false }).eq("station", row.station).neq("id", row.id);
+      if (deactivateError) { setMessage(deactivateError.message); return; }
+    }
     const { error } = await supabase.from("printers").update({ is_active: !row.is_active }).eq("id", row.id);
     if (error) setMessage(error.message); else await load();
   }
