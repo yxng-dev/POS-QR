@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CalendarDays, CreditCard, Download, MessageCircle, Printer, ReceiptText, Search, UserRound, X } from "lucide-react";
+import { Ban, Banknote, CalendarDays, CreditCard, Download, MessageCircle, Printer, ReceiptText, Search, UserRound, X } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
@@ -30,6 +30,8 @@ type Invoice = {
   cash_given: number;
   change_due: number;
   paid_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
   table: { number: string; label: string | null } | null;
   creator: { name: string } | null;
   invoice_items: InvoiceItem[];
@@ -40,7 +42,7 @@ const money = (value: number) =>
 
 export default function HistoryPage() {
   const { locale } = useI18n();
-  const { cache } = useWorkspaceSession();
+  const { cache, staff } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const initialDate = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(initialDate);
@@ -75,7 +77,7 @@ export default function HistoryPage() {
       String(invoice.table?.label || invoice.table?.number || "").toLowerCase().includes(normalized),
     );
   }, [invoices, query]);
-  const revenue = filtered.reduce((sum, invoice) => sum + invoice.total, 0);
+  const revenue = filtered.filter(invoice => !invoice.voided_at).reduce((sum, invoice) => sum + invoice.total, 0);
 
   async function reprint(invoice: Invoice) {
     const { error } = await supabase.rpc("queue_invoice_print", { p_invoice_id: invoice.id, p_reprint: true });
@@ -111,6 +113,19 @@ export default function HistoryPage() {
     URL.revokeObjectURL(blobUrl);
   }
 
+  async function voidInvoice(invoice: Invoice) {
+    const reason = window.prompt(tr("Nhập lý do hủy hóa đơn (bắt buộc):", "Stornogrund eingeben (erforderlich):"));
+    if (!reason?.trim()) return;
+    if (!window.confirm(tr(`Hủy hóa đơn #${invoice.invoice_number}? Dữ liệu vẫn được lưu để kiểm toán.`, `Rechnung #${invoice.invoice_number} stornieren? Die Daten bleiben für die Prüfung erhalten.`))) return;
+    const { error } = await supabase.rpc("void_invoice", { p_invoice_id: invoice.id, p_reason: reason.trim() });
+    if (error) setMessage(error.message);
+    else {
+      setSelected(null);
+      setMessage(tr("Đã hủy hóa đơn và lưu lịch sử kiểm toán.", "Rechnung storniert und im Prüfprotokoll gespeichert."));
+      await load();
+    }
+  }
+
   return <AdminShell active="/admin/history">
     <div className="invoice-page-head">
       <div><p className="section-kicker">Invoice history</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
@@ -127,10 +142,10 @@ export default function HistoryPage() {
     {message && <p className="order-note">{message}</p>}
     <section className="invoice-workspace">
       <div className="invoice-list">
-        {filtered.map(invoice => <button className={selected?.id === invoice.id ? "active" : ""} key={invoice.id} onClick={() => setSelected(invoice)}>
+        {filtered.map(invoice => <button className={`${selected?.id === invoice.id ? "active" : ""} ${invoice.voided_at ? "voided" : ""}`} key={invoice.id} onClick={() => setSelected(invoice)}>
           <span className="invoice-list-icon"><ReceiptText size={18} /></span>
           <span><b>{tr("Bàn", "Tisch")} {invoice.table?.label || invoice.table?.number || "—"} <small>#HD-{invoice.invoice_number}</small></b><i>{new Date(invoice.paid_at).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit" })} · {invoice.creator?.name || "—"}</i></span>
-          <strong>{money(invoice.total)}</strong>
+          <strong>{invoice.voided_at ? tr("ĐÃ HỦY", "STORNIERT") : money(invoice.total)}</strong>
         </button>)}
         {!filtered.length && <div className="empty-state">{tr("Không có hóa đơn trong ngày này.", "Keine Rechnungen an diesem Tag.")}</div>}
       </div>
@@ -138,6 +153,7 @@ export default function HistoryPage() {
         {selected ? <>
           <header><div><p>RECHNUNG · #HD-{selected.invoice_number}</p><h2>{tr("Bàn", "Tisch")} {selected.table?.label || selected.table?.number}</h2></div><button onClick={() => setSelected(null)}><X size={18} /></button></header>
           <div className="invoice-hero-meta"><span>{new Date(selected.paid_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN")}</span><span><UserRound size={13} /> {selected.creator?.name || "—"}</span><span>{selected.payment_method === "cash" ? <Banknote size={13} /> : <CreditCard size={13} />} {selected.payment_method}</span></div>
+          {selected.voided_at && <p className="invoice-void-notice"><Ban size={16} />{tr("Hóa đơn đã hủy", "Rechnung storniert")} · {selected.void_reason}</p>}
           <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{item.item_discount_percent > 0 && <del>{money(item.original_unit_price ?? item.unit_price)}</del>}{money(item.unit_price)}{item.item_discount_percent > 0 && <em>−{item.item_discount_percent}%</em>}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
           <div className="invoice-calculation">
             <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(selected.subtotal)}</b></span>
@@ -145,7 +161,7 @@ export default function HistoryPage() {
             <strong>{tr("Tổng thanh toán", "Gesamt")}<b>{money(selected.total)}</b></strong>
             {selected.payment_method === "cash" && <><span>{tr("Tiền khách đưa", "Gegeben")}<b>{money(selected.cash_given)}</b></span><span>{tr("Tiền thừa", "Rückgeld")}<b>{money(selected.change_due)}</b></span></>}
           </div>
-          <div className="invoice-output-actions"><button className="invoice-print-button" onClick={() => reprint(selected)}><Printer size={16} />{tr("In lại hóa đơn", "Erneut drucken")}</button><button className="secondary-btn" onClick={() => downloadPdf(selected)}><Download size={16} />PDF</button><button className="invoice-zalo-button" onClick={() => sendZalo(selected)}><MessageCircle size={16} />Zalo</button></div>
+          <div className="invoice-output-actions"><button className="invoice-print-button" onClick={() => reprint(selected)}><Printer size={16} />{tr("In lại hóa đơn", "Erneut drucken")}</button><button className="secondary-btn" onClick={() => downloadPdf(selected)}><Download size={16} />PDF</button><button className="invoice-zalo-button" onClick={() => sendZalo(selected)}><MessageCircle size={16} />Zalo</button>{staff?.role === "admin" && !selected.voided_at && <button className="danger-btn" onClick={() => voidInvoice(selected)}><Ban size={16} />{tr("Hủy hóa đơn", "Stornieren")}</button>}</div>
         </> : <div className="invoice-placeholder"><ReceiptText size={36} /><p>{tr("Chọn một hóa đơn để xem chi tiết", "Rechnung für Details auswählen")}</p></div>}
       </div>
     </section>

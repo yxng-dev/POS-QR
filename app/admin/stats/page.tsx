@@ -37,6 +37,7 @@ export default function StatsPage() {
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("invoices")
       .select("id,total,payment_method,paid_at,invoice_items(item_name,quantity,line_total)")
+      .is("voided_at", null)
       .gte("paid_at", startFor(range).toISOString())
       .order("paid_at");
     if (error) setMessage(error.message);
