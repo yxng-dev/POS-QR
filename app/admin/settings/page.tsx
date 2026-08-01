@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, ChevronDown, ChevronUp, ChefHat, Eye, EyeOff, Plus, Printer, ReceiptText, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, ChefHat, Eye, EyeOff, GripVertical, Plus, Printer, ReceiptText, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
@@ -43,6 +46,11 @@ function receiptPreview(config: ReceiptConfig, store: StoreProfile) {
   return `<!doctype html><html><head><style>*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#111}body{font:${config.font_size || 12}px Arial,sans-serif;padding:4mm}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}</style></head><body>${blocks}</body></html>`;
 }
 
+function SortableReportBlock({ block, index, count, language, onToggle, onLabel, onMove }: { block: ReportBlock; index: number; count: number; language: "vi" | "de"; onToggle: () => void; onLabel: (field: "label_vi" | "label_de", value: string) => void; onMove: (direction: -1 | 1) => void }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
+  return <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={`report-block ${block.visible ? "visible" : ""} ${isDragging ? "dragging" : ""}`}><button className="report-drag-handle" aria-label={language === "de" ? "Block ziehen" : "Kéo để sắp xếp"} {...attributes} {...listeners}><GripVertical size={16} /></button><button className="report-visibility" title={block.visible ? (language === "de" ? "Ausblenden" : "Ẩn") : (language === "de" ? "Einblenden" : "Hiện")} onClick={onToggle}>{block.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button><span className="report-block-name">{language === "de" ? block.label_de : block.label_vi}</span>{!["brand", "subtitle", "meta", "items", "footer"].includes(block.id) && <><input aria-label="Nhãn tiếng Việt" value={block.label_vi} onChange={event => onLabel("label_vi", event.target.value)} /><input aria-label="Deutsche Bezeichnung" value={block.label_de} onChange={event => onLabel("label_de", event.target.value)} /></>}<div className="report-order"><button disabled={index === 0} onClick={() => onMove(-1)}><ChevronUp size={14} /></button><button disabled={index === count - 1} onClick={() => onMove(1)}><ChevronDown size={14} /></button></div></div>;
+}
+
 export default function SettingsPage() {
   const { locale } = useI18n();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
@@ -58,6 +66,7 @@ export default function SettingsPage() {
   const [kitchenCategories, setKitchenCategories] = useState<KitchenCategory[]>([]);
   const [windowsPrinters, setWindowsPrinters] = useState<WindowsPrinter[]>([]);
   const [scanningPrinters, setScanningPrinters] = useState(false);
+  const reportSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   const load = useCallback(async () => {
     const [{ data, error }, printerResult, jobResult] = await Promise.all([
@@ -157,6 +166,17 @@ export default function SettingsPage() {
     });
   }
 
+  function dropReportBlock(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    setReceipt(current => {
+      const blocks = [...(current.report_blocks?.length ? current.report_blocks : defaultReportBlocks)];
+      const from = blocks.findIndex(block => block.id === active.id);
+      const to = blocks.findIndex(block => block.id === over.id);
+      return from < 0 || to < 0 ? current : { ...current, report_blocks: arrayMove(blocks, from, to) };
+    });
+  }
+
   return <AdminShell active="/admin/settings">
     <div className="admin-head"><div><p className="section-kicker">System settings</p><h1 className="page-title">{tr("Cấu hình.", "Einstellungen.")}</h1><p className="muted">{tr("Thông tin quán, máy in và hóa đơn", "Restaurant, Drucker und Beleg")}</p></div></div>
     <div className="settings-layout">
@@ -180,7 +200,7 @@ export default function SettingsPage() {
           <label>{tr("Ngôn ngữ", "Sprache")}<select value={receipt.default_language} onChange={event => setReceipt({ ...receipt, default_language: event.target.value as "vi" | "de" })}><option value="vi">Tiếng Việt</option><option value="de">Deutsch</option></select></label>
           <label>{tr("Cỡ chữ", "Schriftgröße")}<select value={receipt.font_size} onChange={event => setReceipt({ ...receipt, font_size: Number(event.target.value) })}><option value={10}>10 px</option><option value={11}>11 px</option><option value={12}>12 px</option><option value={13}>13 px</option><option value={14}>14 px</option></select></label>
           <label>{tr("Khoảng cách", "Abstand")}<select value={receipt.density} onChange={event => setReceipt({ ...receipt, density: event.target.value as "compact" | "comfortable" })}><option value="compact">{tr("Gọn", "Kompakt")}</option><option value="comfortable">{tr("Thoáng", "Komfortabel")}</option></select></label>
-        </div><div className="report-block-list">{(receipt.report_blocks?.length ? receipt.report_blocks : defaultReportBlocks).map((block, index, blocks) => <div className={`report-block ${block.visible ? "visible" : ""}`} key={block.id}><button className="report-visibility" title={block.visible ? tr("Ẩn", "Ausblenden") : tr("Hiện", "Einblenden")} onClick={() => setReceipt(current => ({ ...current, report_blocks: (current.report_blocks?.length ? current.report_blocks : defaultReportBlocks).map(item => item.id === block.id ? { ...item, visible: !item.visible } : item) }))}>{block.visible ? <Eye size={15} /> : <EyeOff size={15} />}</button><span className="report-block-name">{tr(block.label_vi, block.label_de)}</span>{!["brand", "subtitle", "meta", "items", "footer"].includes(block.id) && <><input aria-label="Nhãn tiếng Việt" value={block.label_vi} onChange={event => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.map(item => item.id === block.id ? { ...item, label_vi: event.target.value } : item) }))} /><input aria-label="Deutsche Bezeichnung" value={block.label_de} onChange={event => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.map(item => item.id === block.id ? { ...item, label_de: event.target.value } : item) }))} /></>}<div className="report-order"><button disabled={index === 0} onClick={() => moveReportBlock(index, -1)}><ChevronUp size={14} /></button><button disabled={index === blocks.length - 1} onClick={() => moveReportBlock(index, 1)}><ChevronDown size={14} /></button></div></div>)}</div><div className="settings-form-grid report-footer-fields">
+        </div><DndContext sensors={reportSensors} collisionDetection={closestCenter} onDragEnd={dropReportBlock}><SortableContext items={(receipt.report_blocks?.length ? receipt.report_blocks : defaultReportBlocks).map(block => block.id)} strategy={verticalListSortingStrategy}><div className="report-block-list">{(receipt.report_blocks?.length ? receipt.report_blocks : defaultReportBlocks).map((block, index, blocks) => <SortableReportBlock key={block.id} block={block} index={index} count={blocks.length} language={locale} onToggle={() => setReceipt(current => ({ ...current, report_blocks: (current.report_blocks?.length ? current.report_blocks : defaultReportBlocks).map(item => item.id === block.id ? { ...item, visible: !item.visible } : item) }))} onLabel={(field, value) => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.map(item => item.id === block.id ? { ...item, [field]: value } : item) }))} onMove={direction => moveReportBlock(index, direction)} />)}</div></SortableContext></DndContext><div className="settings-form-grid report-footer-fields">
           <label>Footer VI<input value={receipt.footer_vi} onChange={event => setReceipt({ ...receipt, footer_vi: event.target.value })} /></label>
           <label>Footer DE<input value={receipt.footer_de} onChange={event => setReceipt({ ...receipt, footer_de: event.target.value })} /></label>
         </div><div className="settings-inline-actions"><button className="secondary-btn" onClick={() => setReceipt(current => ({ ...defaultReceipt, footer_vi: current.footer_vi, footer_de: current.footer_de }))}>{tr("Khôi phục bố cục", "Layout zurücksetzen")}</button><button className="primary-btn" disabled={saving} onClick={() => save("receipt", receipt)}><Save size={15} />{tr("Lưu report", "Report speichern")}</button></div></div><div className="receipt-preview-wrap"><span>{tr("Bản in thực tế", "Druckvorschau")} · {receipt.paper_width_mm} mm</span><iframe title="Receipt preview" sandbox="" style={{ width: `${receipt.paper_width_mm * 3.2}px` }} srcDoc={receiptPreview(receipt, store)} /></div></div></>}
