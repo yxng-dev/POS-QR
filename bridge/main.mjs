@@ -74,16 +74,16 @@ function money(cents) {
 
 async function jobHtml(job) {
   const payload = job.payload || {};
-  if (job.job_type === "kitchen") {
-    return `<!doctype html><html><head><meta charset="utf-8"></head><body><h1>${escapeHtml(payload.station)} · Tisch ${escapeHtml(payload.table)}</h1><div class="meta">Order #${escapeHtml(payload.order_number)}</div><div class="item">${escapeHtml(payload.quantity)} × ${escapeHtml(payload.item_name)}</div>${payload.note ? `<div class="note">${escapeHtml(payload.note)}</div>` : ""}</body></html>`;
-  }
   const items = Array.isArray(payload.items) ? payload.items : [];
-  const { data: settings } = await supabase.from("app_settings").select("key,value").in("key", ["receipt", "store_profile"]);
-  const receipt = settings?.find(row => row.key === "receipt")?.value || {};
+  const templateKey = job.job_type === "kitchen" ? "print_template_kitchen" : job.job_type === "provisional" ? "print_template_provisional" : "receipt";
+  const { data: settings } = await supabase.from("app_settings").select("key,value").in("key", [templateKey, "receipt", "store_profile"]);
+  const receipt = settings?.find(row => row.key === templateKey)?.value || settings?.find(row => row.key === "receipt")?.value || {};
   const store = settings?.find(row => row.key === "store_profile")?.value || {};
   const defaultTemplate = `<div class="brand">{{store_name}}</div><div class="subtitle">{{store_subtitle}}</div><div class="meta">Bill #{{invoice_number}} · Bàn {{table}}</div><div class="items">{{items}}</div><div class="row"><span>Tạm tính</span><b>{{subtotal}}</b></div><div class="row"><span>Giảm giá</span><b>- {{discount}}</b></div><div class="row grand-total"><span>Tổng cộng</span><b>{{total}}</b></div><div class="footer">{{footer}}</div>`;
   const defaultCss = `.brand{text-align:center;font-size:24px;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:8px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed #999}.grand-total{font-size:18px;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}`;
-  const itemRows = items.map(item => `<div class="item"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</span><b>${money(item.line_total)}</b></div>`).join("");
+  const itemRows = job.job_type === "kitchen"
+    ? `<div class="item kitchen-item"><span>${escapeHtml(payload.quantity)} × ${escapeHtml(payload.item_name)}</span></div>${payload.note ? `<div class="note">${escapeHtml(payload.note)}</div>` : ""}`
+    : items.map(item => `<div class="item"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</span><b>${money(item.line_total)}</b></div>`).join("");
   const language = payload.locale || receipt.default_language || "vi";
   const values = {
     store_name: store.name || "HUMAMI", store_subtitle: store.subtitle || "SUSHI BAR",
@@ -99,7 +99,7 @@ async function jobHtml(job) {
       if (type === "brand") return `<div class="brand">${escapeHtml(values.store_name)}</div>`;
       if (type === "subtitle") return `<div class="subtitle">${escapeHtml(values.store_subtitle)}</div>`;
       if (type === "address") return `<div class="address">${escapeHtml(store.address || "")}</div>`;
-      if (type === "meta") return `<div class="meta">Bill #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
+      if (type === "meta") return `<div class="meta">${job.job_type === "kitchen" ? escapeHtml(payload.station || job.station) : "Bill"} #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
       if (type === "items") return itemRows;
       if (type === "custom_text") return `<div class="custom-text">${escapeHtml(language === "de" ? block.content_de : block.content_vi)}</div>`;
       if (type === "footer") return `<div class="footer">${escapeHtml(values.footer)}</div>`;
@@ -110,10 +110,10 @@ async function jobHtml(job) {
     }).join("");
     const padding = receipt.density === "compact" ? 4 : 8;
     const css = `.receipt-logo{display:block;max-width:70%;max-height:80px;object-fit:contain;margin:0 auto 8px}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle,.address,.custom-text{text-align:center;margin:3px 0 10px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}#print-content{font-size:${Number(receipt.font_size) || 12}px}`;
-    return { html, css };
+    return { html, css, paper_width_mm: Number(receipt.paper_width_mm) || undefined };
   }
   const html = String(receipt.template_html || defaultTemplate).replace(/{{items}}/g, itemRows).replace(/{{(\w+)}}/g, (_, key) => escapeHtml(values[key] ?? ""));
-  return { html, css: String(receipt.template_css || defaultCss) };
+  return { html, css: String(receipt.template_css || defaultCss), paper_width_mm: Number(receipt.paper_width_mm) || undefined };
 }
 
 function wrapPrintHtml(html, paperWidth, customCss = "") {
@@ -141,9 +141,9 @@ async function resolvePrinter(job) {
 async function silentPrint(job) {
   const printer = await resolvePrinter(job);
   if (!printer) throw new Error(`No active printer for station ${job.station}`);
-  const paperWidth = Number(printer.paper_width_mm) === 58 ? 58 : 80;
   const suppliedHtml = job.html || job.payload?.html;
-  const rendered = suppliedHtml ? { html: suppliedHtml, css: "" } : await jobHtml(job);
+  const rendered = suppliedHtml ? { html: suppliedHtml, css: "", paper_width_mm: Number(job.paper_width_mm || job.payload?.paper_width_mm) || undefined } : await jobHtml(job);
+  const paperWidth = Number(rendered.paper_width_mm || printer.paper_width_mm) === 58 ? 58 : 80;
   const body = rendered.html.replace(/^.*?<body>/s, "").replace(/<\/body>.*$/s, "");
   const printWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   try {
