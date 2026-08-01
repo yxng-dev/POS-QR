@@ -22,7 +22,7 @@ export default function TablesPage() {
   };
   const { cache } = useWorkspaceSession();
   const [tables, setTables] = useState<TableRow[]>(() => (cache.get("admin:tables") as TableRow[] | undefined) ?? []);
-  const [form, setForm] = useState({ number: "", label: "", capacity: "4" });
+  const [form, setForm] = useState({ number: "", label: "" });
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("restaurant_tables").select("*").order("sort_order").order("number");
@@ -39,10 +39,10 @@ export default function TablesPage() {
     if (!form.number.trim()) return;
     const { error } = await supabase.from("restaurant_tables").insert({
       number: form.number.trim(), label: form.label.trim() || null,
-      capacity: Math.max(1, Number(form.capacity) || 4), sort_order: tables.length,
+      sort_order: tables.length,
     });
     setMessage(error?.message ?? "Đã thêm bàn.");
-    if (!error) setForm({ number: "", label: "", capacity: "4" });
+    if (!error) setForm({ number: "", label: "" });
     await load();
   }
 
@@ -61,11 +61,11 @@ export default function TablesPage() {
 
   return <AdminShell active="/admin/tables">
     <div className="admin-head"><div><p className="section-kicker">Table map</p><h1 className="page-title">{tr("Bàn & QR.", "Tische & QR.")}</h1><p className="muted">{tables.length} {tr("bàn trong hệ thống", "Tische im System")}</p></div></div>
-    <section className="management-card table-create-row"><input className="form-input" value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} placeholder={tr("Số bàn", "Tischnummer")} /><input className="form-input" value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} placeholder={tr("Nhãn / khu vực", "Label / Bereich")} /><input className="form-input" type="number" min="1" value={form.capacity} onChange={event => setForm({ ...form, capacity: event.target.value })} placeholder={tr("Sức chứa", "Kapazität")} /><button className="primary-btn" onClick={add}><Plus size={15} />{tr("Thêm bàn", "Tisch hinzufügen")}</button></section>
+    <section className="management-card table-create-row"><input className="form-input" value={form.number} onChange={event => setForm({ ...form, number: event.target.value })} placeholder={tr("Số bàn", "Tischnummer")} /><input className="form-input" value={form.label} onChange={event => setForm({ ...form, label: event.target.value })} placeholder={tr("Nhãn / khu vực", "Label / Bereich")} /><button className="primary-btn" onClick={add}><Plus size={15} />{tr("Thêm bàn", "Tisch hinzufügen")}</button></section>
     {message && <p className="order-note">{message}</p>}
     <div className="table-card-grid">{tables.map(table => {
       const url = `${siteUrl}/order/${table.qr_token}`;
-      return <article className="management-card table-card" key={table.id}><div className="table-card-head"><div><p className={`section-kicker table-status ${table.status}`}>{statusLabels[table.status]}</p><h2>Bàn {table.number}</h2><p className="muted">{table.label || "Chưa đặt khu vực"} · {table.capacity} khách</p></div><button className="icon-btn danger" onClick={() => remove(table)}><Trash2 size={15} /></button></div><QRCodeSVG value={url} size={130} level="M" /><div className="table-card-fields"><input className="form-input" defaultValue={table.label ?? ""} placeholder="Nhãn / khu vực" onBlur={event => update(table, { label: event.target.value.trim() || null })} /><input className="form-input" type="number" min="1" defaultValue={table.capacity} onBlur={event => update(table, { capacity: Math.max(1, Number(event.target.value) || 4) })} /><select className="form-input" value={table.status} onChange={event => update(table, { status: event.target.value as TableStatus })}>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="nav-actions"><a className="secondary-btn" href={url} target="_blank"><QrCode size={14} /> Mở menu</a>{table.status !== "available" && <button className="secondary-btn" onClick={() => update(table, { status: "available" })}>{table.status === "cleaning" ? <Check size={14} /> : <RotateCcw size={14} />} Trả bàn</button>}</div></article>;
+      return <article className="management-card table-card" key={table.id}><div className="table-card-head"><div><p className={`section-kicker table-status ${table.status}`}>{statusLabels[table.status]}</p><h2>Bàn {table.number}</h2><p className="muted">{table.label || tr("Chưa đặt khu vực", "Kein Bereich")}</p></div><button className="icon-btn danger" onClick={() => remove(table)}><Trash2 size={15} /></button></div><QRCodeSVG value={url} size={130} level="M" /><div className="table-card-fields"><input className="form-input" defaultValue={table.label ?? ""} placeholder={tr("Nhãn / khu vực", "Label / Bereich")} onBlur={event => update(table, { label: event.target.value.trim() || null })} /><select className="form-input" value={table.status} onChange={event => update(table, { status: event.target.value as TableStatus })}>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></div><div className="nav-actions"><a className="secondary-btn" href={url} target="_blank"><QrCode size={14} /> Mở menu</a>{table.status !== "available" && <button className="secondary-btn" onClick={() => update(table, { status: "available" })}>{table.status === "cleaning" ? <Check size={14} /> : <RotateCcw size={14} />} Trả bàn</button>}</div></article>;
     })}</div>
   </AdminShell>;
 }

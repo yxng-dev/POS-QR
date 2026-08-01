@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
-  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, UsersRound, Utensils, X,
+  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -609,7 +609,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
                 <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => selectTable(table.id)}>
                   <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
                   {status === "available"
-                    ? <div className="pos-empty-table"><UsersRound size={19} /><small>{table.capacity} {tr("khách", "Gäste")}</small><i><Plus size={20} /></i></div>
+                    ? <div className="pos-empty-table"><small>{tr("Sẵn sàng phục vụ", "Bereit")}</small><i><Plus size={20} /></i></div>
                     : <div className="pos-busy-table"><small><Utensils size={14} /> {summary.quantity} {tr("món", "Gerichte")}</small><b>{money(summary.amount)}</b></div>}
                 </button>
               );
@@ -734,7 +734,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               </div>;
             })}</div>
           </div>}
-          <label className="pos-checkout-field"><span>{tr("Bàn đích", "Zieltisch")}</span><select value={targetTableId} onChange={event => setTargetTableId(event.target.value)}><option value="">{tr("Chọn bàn…", "Tisch wählen…")}</option>{tables.filter(table => table.id !== selectedTableId && table.status === "available").map(table => <option value={table.id} key={table.id}>{tr("Bàn", "Tisch")} {table.label || table.number} · {table.capacity}</option>)}</select></label>
+          <label className="pos-checkout-field"><span>{tr("Bàn đích", "Zieltisch")}</span><select value={targetTableId} onChange={event => setTargetTableId(event.target.value)}><option value="">{tr("Chọn bàn…", "Tisch wählen…")}</option>{tables.filter(table => table.id !== selectedTableId && table.status === "available").map(table => <option value={table.id} key={table.id}>{tr("Bàn", "Tisch")} {table.label || table.number}</option>)}</select></label>
           {message && <p className="pos-error">{message}</p>}
           <button className="pos-confirm-payment" disabled={!targetTableId || (tableAction === "split" && !Object.values(tableSplitQuantities).some(quantity => quantity > 0)) || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemsToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr(`Tách ${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} món`, `${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} Artikel verschieben`)}<ArrowRightLeft size={18} /></button>
         </section>
