@@ -317,13 +317,15 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setSavingId(null);
   }
 
-  async function submitKitchen() {
-    if (!selectedOrder || !draftQty) return;
+  async function submitKitchen(showConfirmation = true) {
+    if (!selectedOrder || !draftQty) return true;
     setSavingId("submit");
     setMessage("");
     const { error } = await supabase.rpc("submit_pos_order", { p_order_id: selectedOrder.id });
     if (error) {
       setMessage(error.message);
+      setSavingId(null);
+      return false;
     } else {
       setOrders(current => current.map(order => order.id === selectedOrder.id
         ? {
@@ -334,13 +336,14 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           ),
         }
         : order));
-      setMessage(tr(
-        `Đã gửi ${draftQty} món tới bếp / bar.`,
-        `${draftQty} Gerichte wurden an Küche / Bar gesendet.`,
-      ));
+      if (showConfirmation) setMessage(tr(
+          `Đã gửi ${draftQty} món tới bếp / bar.`,
+          `${draftQty} Gerichte wurden an Küche / Bar gesendet.`,
+        ));
       scheduleOperationsRefresh();
     }
     setSavingId(null);
+    return true;
   }
 
   async function addCustomLine() {
@@ -450,6 +453,12 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setCashGiven("");
     setMessage("");
     setCheckoutOpen(true);
+  }
+
+  async function prepareCheckout() {
+    if (!totalQty) return;
+    if (draftQty > 0 && !(await submitKitchen(false))) return;
+    openCheckout();
   }
 
   function openTableAction(action: "transfer" | "split") {
@@ -683,9 +692,10 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           {!!totalQty && <div className="pos-cart-secondary-actions">
             <button disabled={savingId === "provisional"} onClick={printProvisional}><Printer size={17} />{savingId === "provisional" ? "…" : tr("Tạm tính", "Proforma")}</button>
           </div>}
-          {draftQty > 0
-            ? <button className="pos-pay-button" disabled={savingId === "submit"} onClick={submitKitchen}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>
-            : <button className="pos-pay-button checkout" disabled={!totalQty} onClick={openCheckout}><CircleDollarSign size={18} />{tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>}
+          {!!totalQty && <div className="pos-primary-actions">
+            {draftQty > 0 && <button className="pos-pay-button" disabled={savingId === "submit"} onClick={() => submitKitchen()}><Utensils size={18} />{tr(`Gửi ${draftQty} món tới Bếp / Bar`, `${draftQty} Gerichte senden`)}<span>{money(total)}</span></button>}
+            <button className="pos-pay-button checkout" disabled={savingId === "submit" || savingId === "checkout"} onClick={prepareCheckout}><CircleDollarSign size={18} />{savingId === "submit" ? tr("Đang đồng bộ món…", "Artikel werden synchronisiert…") : tr("Thanh toán", "Bezahlen")}<span>{money(total)}</span></button>
+          </div>}
         </aside>
       </div>
       {!!totalQty && <button className="pos-mobile-cart" onClick={() => setMobileCart(true)}><ShoppingCart size={19} /><span>{totalQty}</span><b>{money(total)}</b></button>}

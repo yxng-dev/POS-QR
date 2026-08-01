@@ -912,6 +912,8 @@ a { color: inherit; text-decoration: none; }
   letter-spacing: .03em;
   box-shadow: 0 10px 22px rgba(244,81,8,.2);
 }
+.pos-order-shell .pos-primary-actions { display: grid; gap: 10px; margin: 0 22px 22px; }
+.pos-order-shell .pos-primary-actions .pos-pay-button { width: 100%; margin: 0; }
 .pos-order-shell .pos-pay-button.checkout { background: #f45108; }
 
 @media (max-width: 1280px) {
