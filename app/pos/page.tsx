@@ -173,8 +173,19 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, scheduleOperationsRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "categories" }, scheduleCatalogRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items" }, scheduleCatalogRefresh)
-      .subscribe();
+      .subscribe(status => {
+        if (status === "SUBSCRIBED") scheduleOperationsRefresh();
+      });
+    const syncWhenVisible = () => {
+      if (document.visibilityState === "visible") scheduleOperationsRefresh();
+    };
+    const fallbackTimer = window.setInterval(syncWhenVisible, 4000);
+    window.addEventListener("focus", syncWhenVisible);
+    document.addEventListener("visibilitychange", syncWhenVisible);
     return () => {
+      window.clearInterval(fallbackTimer);
+      window.removeEventListener("focus", syncWhenVisible);
+      document.removeEventListener("visibilitychange", syncWhenVisible);
       if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
       if (catalogRefreshTimer.current) clearTimeout(catalogRefreshTimer.current);
       supabase.removeChannel(channel);

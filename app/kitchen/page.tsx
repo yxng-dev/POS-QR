@@ -58,9 +58,21 @@ export default function KitchenPage() {
     const channel = supabase.channel("kitchen-display")
       .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, load)
-      .subscribe();
+      .subscribe(status => { if (status === "SUBSCRIBED") void load(); });
     const timer = window.setInterval(() => setTicker(value => value + 1), 30_000);
-    return () => { window.clearInterval(timer); supabase.removeChannel(channel); };
+    const fallbackTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 4000);
+    const syncWhenVisible = () => { if (document.visibilityState === "visible") void load(); };
+    window.addEventListener("focus", syncWhenVisible);
+    document.addEventListener("visibilitychange", syncWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.clearInterval(fallbackTimer);
+      window.removeEventListener("focus", syncWhenVisible);
+      document.removeEventListener("visibilitychange", syncWhenVisible);
+      supabase.removeChannel(channel);
+    };
   }, [load]);
 
   const visible = useMemo(() => lines.filter(line => {
