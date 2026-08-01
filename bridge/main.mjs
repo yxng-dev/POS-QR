@@ -91,6 +91,23 @@ async function jobHtml(job) {
     subtotal: money(payload.subtotal), discount: money(payload.discount_amount), total: money(payload.total),
     footer: language === "de" ? receipt.footer_de || "Vielen Dank!" : receipt.footer_vi || "Cảm ơn quý khách!",
   };
+  if (Array.isArray(receipt.report_blocks) && receipt.report_blocks.length) {
+    const html = receipt.report_blocks.filter(block => block.visible !== false).map(block => {
+      const label = language === "de" ? block.label_de : block.label_vi;
+      if (block.id === "brand") return `<div class="brand">${escapeHtml(values.store_name)}</div>`;
+      if (block.id === "subtitle") return `<div class="subtitle">${escapeHtml(values.store_subtitle)}</div>`;
+      if (block.id === "meta") return `<div class="meta">Bill #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
+      if (block.id === "items") return itemRows;
+      if (block.id === "footer") return `<div class="footer">${escapeHtml(values.footer)}</div>`;
+      if (block.id === "subtotal") return `<div class="row"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.subtotal)}</b></div>`;
+      if (block.id === "discount") return `<div class="row"><span>${escapeHtml(label)}</span><b>- ${escapeHtml(values.discount)}</b></div>`;
+      if (block.id === "total") return `<div class="row grand-total"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.total)}</b></div>`;
+      return "";
+    }).join("");
+    const padding = receipt.density === "compact" ? 4 : 8;
+    const css = `.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}#print-content{font-size:${Number(receipt.font_size) || 12}px}`;
+    return { html, css };
+  }
   const html = String(receipt.template_html || defaultTemplate).replace(/{{items}}/g, itemRows).replace(/{{(\w+)}}/g, (_, key) => escapeHtml(values[key] ?? ""));
   return { html, css: String(receipt.template_css || defaultCss) };
 }
