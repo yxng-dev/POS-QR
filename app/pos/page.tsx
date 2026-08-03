@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
-  Minus, Plus, Printer, RotateCcw, Search, ShoppingCart, Sparkles, Split, Trash2, Utensils, X,
+  Minus, Plus, Printer, Search, ShoppingCart, Sparkles, Split, Trash2, Utensils, X,
 } from "lucide-react";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
@@ -179,7 +179,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const syncWhenVisible = () => {
       if (document.visibilityState === "visible") scheduleOperationsRefresh();
     };
-    const fallbackTimer = window.setInterval(syncWhenVisible, 4000);
+    const fallbackTimer = window.setInterval(syncWhenVisible, 10000);
     window.addEventListener("focus", syncWhenVisible);
     document.addEventListener("visibilitychange", syncWhenVisible);
     return () => {
@@ -607,45 +607,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     }).select("id").single();
     if (error) setMessage(error.message);
     else if (showConfirmation) setMessage(tr(`Đã xếp hàng in tạm tính · Job ${data.id}`, `Proforma-Druck eingereiht · Job ${data.id}`));
-    setSavingId(null);
-  }
-
-  async function resetTable() {
-    if (!selectedOrder || staff?.role !== "admin") return;
-    const accepted = window.confirm(tr(
-      `Hủy toàn bộ order #${selectedOrder.order_number} và giải phóng bàn này?`,
-      `Bestellung #${selectedOrder.order_number} vollständig stornieren und Tisch freigeben?`,
-    ));
-    if (!accepted) return;
-    await updateOrderStatus("cancelled");
-  }
-
-  async function updateOrderStatus(status: OrderStatus) {
-    if (!selectedOrder || selectedOrder.status === status) return;
-    setSavingId("order-status");
-    setMessage("");
-    const itemResult = await supabase
-      .from("order_items")
-      .update({ status })
-      .eq("order_id", selectedOrder.id);
-    const orderResult = itemResult.error
-      ? { error: itemResult.error }
-      : await supabase.from("orders").update({ status }).eq("id", selectedOrder.id);
-    const tableResult = status === "cancelled" && !orderResult.error
-      ? await supabase
-        .from("restaurant_tables")
-        .update({ status: "available" })
-        .eq("id", selectedOrder.table_id)
-      : { error: null };
-    const error = itemResult.error ?? orderResult.error ?? tableResult.error;
-    if (error) setMessage(error.message);
-    else {
-      if (status === "cancelled") {
-        window.localStorage.removeItem("humami-pos-table");
-        router.push("/tables");
-      }
-      await refreshOperationsNow();
-    }
     setSavingId(null);
   }
 

@@ -62,7 +62,7 @@ export default function KitchenPage() {
     const timer = window.setInterval(() => setTicker(value => value + 1), 30_000);
     const fallbackTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
-    }, 4000);
+    }, 10000);
     const syncWhenVisible = () => { if (document.visibilityState === "visible") void load(); };
     window.addEventListener("focus", syncWhenVisible);
     document.addEventListener("visibilitychange", syncWhenVisible);

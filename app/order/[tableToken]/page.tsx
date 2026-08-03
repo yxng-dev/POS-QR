@@ -45,7 +45,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       }
     };
     void refreshState();
-    const timer = window.setInterval(refreshState, 3000);
+    const timer = window.setInterval(refreshState, 15000);
     const onFocus = () => void refreshState();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -57,13 +57,10 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
-    Promise.all([
-      supabase.from("categories").select("*").order("sort_order"),
-      supabase.from("menu_items").select("*").eq("is_available", true).order("name"),
-    ]).then(([cat, items]) => {
-      if (cat.data?.length) setCategories(cat.data);
-      if (items.data?.length) setMenu(items.data);
-    });
+    fetch("/api/menu").then(response => response.ok ? response.json() : null).then(data => {
+      if (data?.categories?.length) setCategories(data.categories);
+      if (data?.menu?.length) setMenu(data.menu);
+    }).catch(() => undefined);
   }, []);
 
   const visible = menu.filter((item) => {

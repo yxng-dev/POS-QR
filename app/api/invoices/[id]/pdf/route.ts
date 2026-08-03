@@ -48,8 +48,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const store = settingMap.store_profile ?? {};
   const receipt = settingMap.receipt ?? {};
 
-  const regularFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-400-normal.woff"));
-  const boldFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/be-vietnam-pro/files/be-vietnam-pro-vietnamese-700-normal.woff"));
+  const regularFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/manrope/files/manrope-vietnamese-400-normal.woff"));
+  const boldFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/manrope/files/manrope-vietnamese-700-normal.woff"));
   const doc = new PDFDocument({ size: [226.77, 650], margins: { top: 24, bottom: 24, left: 18, right: 18 } });
   doc.registerFont("Humami", regularFont);
   doc.registerFont("HumamiBold", boldFont);
