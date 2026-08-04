@@ -28,6 +28,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [guestState, setGuestState] = useState<GuestOrderState>("available");
   const [guestTableStatus, setGuestTableStatus] = useState("available");
   const [guestCount, setGuestCount] = useState(0);
+  const [guestTableNumber, setGuestTableNumber] = useState<string | null>(null);
   const [roundLimit, setRoundLimit] = useState(0);
   const [nextRoundAt, setNextRoundAt] = useState<number | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -53,7 +54,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         p_expected_session_nonce: expected?.nonce ?? null,
       });
       if (!active || !data) return;
-      const state = data as { state?: GuestOrderState; table_status?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; session_id?: string; session_nonce?: string };
+      const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; session_id?: string; session_nonce?: string };
       const nextState = state.state ?? "available";
       if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
         expected = { id: state.session_id, nonce: state.session_nonce };
@@ -61,6 +62,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       }
       setBoundSession(expected);
       setGuestTableStatus(state.table_status ?? "available");
+      setGuestTableNumber(state.table_number ?? null);
       setGuestCount(state.guest_count ?? 0);
       setRoundLimit(state.round_item_limit ?? 0);
       setNextRoundAt(state.next_round_at ? Date.parse(state.next_round_at) : null);
@@ -185,7 +187,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     }
   }
 
-  const tableNumber = useMemo(() => tableToken.match(/\d+/)?.[0] ?? "01", [tableToken]);
+  const tableNumber = useMemo(() => guestTableNumber ?? (tableToken.startsWith("demo") ? tableToken.match(/\d+/)?.[0] ?? "01" : "--"), [guestTableNumber, tableToken]);
 
   return (
     <main className="app-shell">
