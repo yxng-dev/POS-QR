@@ -5,6 +5,8 @@ export type MenuItem = {
   name: string;
   name_de?: string | null;
   price: number;
+  included_in_buffet?: boolean;
+  extra_price?: number;
   description: string | null;
   description_de?: string | null;
   image_url: string | null;

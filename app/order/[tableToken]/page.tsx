@@ -11,6 +11,7 @@ import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 type CartLine = { item: MenuItem; quantity: number; note: string };
 type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+const buffetPrice = (item: MenuItem) => item.included_in_buffet === false ? (item.extra_price ?? 0) : 0;
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
   const { tableToken } = use(params);
@@ -84,7 +85,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     return inCategory && (!query || item.name.toLocaleLowerCase(locale).includes(query) || item.name_de?.toLocaleLowerCase(locale).includes(query));
   });
   const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
-  const total = cart.reduce((sum, line) => sum + line.item.price * line.quantity, 0);
+  const total = cart.reduce((sum, line) => sum + buffetPrice(line.item) * line.quantity, 0);
   const countedQuantity = cart.reduce((sum, line) => sum + (line.item.item_type === "DRINK" ? 0 : line.quantity), 0);
   const cooldownSeconds = nextRoundAt ? Math.max(0, Math.ceil((nextRoundAt - now) / 1000)) : 0;
   const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
@@ -191,7 +192,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
             <article className="food-card" key={item.id}>
               <div className={`food-image ${item.image_url ? "" : "food-image-empty"}`} style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>{!item.image_url && <Utensils size={28} />}</div>
               <div className="food-body">
-                <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p><span className="price">{money(item.price)}</span></div>
+                <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p>{item.included_in_buffet === false && <span className="price buffet-extra">+{money(item.extra_price ?? 0)}</span>}</div>
                 <button className="round-btn" onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>
               </div>
             </article>
@@ -206,7 +207,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
             {cart.length === 0 ? <div className="empty-state">{locale === "vi" ? "Giỏ hàng đang trống." : "Ihr Warenkorb ist leer."}</div> : cart.map((line) => (
               <div className="cart-row" key={line.item.id}>
                 <div>
-                  <h3>{line.item.name}</h3><span className="price">{money(line.item.price * line.quantity)}</span>
+                  <h3>{line.item.name}</h3>{line.item.included_in_buffet === false && <span className="price">+{money(buffetPrice(line.item) * line.quantity)}</span>}
                   <input className="note-input" placeholder={locale === "vi" ? "Ghi chú món…" : "Hinweis zum Gericht…"} value={line.note} onChange={(e) => setCart((current) => current.map((x) => x.item.id === line.item.id ? { ...x, note: e.target.value } : x))} />
                 </div>
                 <div className="qty-control"><button onClick={() => update(line.item.id, -1)}><Minus size={13} /></button><strong>{line.quantity}</strong><button onClick={() => update(line.item.id, 1)}><Plus size={13} /></button></div>

@@ -12,7 +12,9 @@ import { useWorkspaceSession } from "@/components/workspace-frame";
 const schema = z.object({
   name: z.string().trim().min(2),
   name_de: z.string().trim().max(160),
-  price: z.coerce.number().positive(),
+  price: z.coerce.number().min(0),
+  included_in_buffet: z.boolean(),
+  extra_price: z.coerce.number().min(0),
   category_id: z.string().uuid(),
   description: z.string().trim().max(500),
   description_de: z.string().trim().max(500),
@@ -22,9 +24,9 @@ const schema = z.object({
 type FormState = {
   name: string; name_de: string; price: string; category_id: string;
   description: string; description_de: string; item_type: "COMBO" | "FOOD" | "DRINK";
-  image_url: string;
+  image_url: string; included_in_buffet: boolean; extra_price: string;
 };
-const blank: FormState = { name: "", name_de: "", price: "5,90", category_id: "", description: "", description_de: "", item_type: "FOOD", image_url: "" };
+const blank: FormState = { name: "", name_de: "", price: "0,00", category_id: "", description: "", description_de: "", item_type: "FOOD", image_url: "", included_in_buffet: true, extra_price: "0,00" };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function AdminPage() {
@@ -53,7 +55,7 @@ export default function AdminPage() {
 
   const load = useCallback(async () => {
     const [menuResult, categoryResult] = await Promise.all([
-      supabase.from("menu_items").select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type").order("name"),
+      supabase.from("menu_items").select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price").order("name"),
       supabase.from("categories").select("id,name,name_de,sort_order").order("sort_order"),
     ]);
     if (menuResult.error) {
@@ -80,6 +82,8 @@ export default function AdminPage() {
       name: item.name, name_de: item.name_de ?? "", price: (item.price / 100).toFixed(2).replace(".", ","),
       category_id: item.category_id, description: item.description ?? "", description_de: item.description_de ?? "",
       item_type: item.item_type ?? "FOOD", image_url: item.image_url ?? "",
+      included_in_buffet: item.included_in_buffet ?? true,
+      extra_price: ((item.extra_price ?? 0) / 100).toFixed(2).replace(".", ","),
     } : { ...blank, category_id: categories[0]?.id ?? "" });
     setError("");
     setModal(true);
@@ -87,12 +91,14 @@ export default function AdminPage() {
 
   async function save() {
     const euroPrice = Number(form.price.trim().replace(",", "."));
-    const parsed = schema.safeParse({ ...form, price: Math.round(euroPrice * 100) });
+    const extraPrice = Number(form.extra_price.trim().replace(",", "."));
+    const parsed = schema.safeParse({ ...form, price: Math.round(euroPrice * 100), extra_price: Math.round(extraPrice * 100) });
     if (!parsed.success) { setError(tr("Vui lòng kiểm tra đầy đủ thông tin món.", "Bitte alle Angaben prüfen.")); return; }
     const payload = {
       ...parsed.data, name_de: parsed.data.name_de || null,
       description: parsed.data.description || null, description_de: parsed.data.description_de || null,
       image_url: parsed.data.image_url || null, is_available: editing?.is_available ?? true,
+      extra_price: parsed.data.included_in_buffet ? 0 : parsed.data.extra_price,
     };
     const result = editing
       ? await supabase.from("menu_items").update(payload).eq("id", editing.id)
@@ -161,10 +167,12 @@ export default function AdminPage() {
     <div className="admin-head"><div><p className="section-kicker">Menu management</p><h1 className="page-title">{tr("Món ăn & đồ uống.", "Speisen & Getränke.")}</h1><p className="muted">{items.length} {tr("món trong", "Gerichte in")} {categories.length} {tr("danh mục", "Kategorien")}</p></div><div className="admin-head-actions"><button className="secondary-btn" onClick={() => openCategory()}><FolderCog size={16} />{tr("Danh mục", "Kategorien")}</button><button className="primary-btn" onClick={() => open()}><Plus size={16} />{tr("Thêm món", "Gericht hinzufügen")}</button></div></div>
     <div className="menu-admin-tools"><label><Search size={15} /><input placeholder={tr("Tìm tên món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></label><div>{["ALL", "COMBO", "FOOD", "DRINK"].map(value => <button className={type === value ? "active" : ""} key={value} onClick={() => setType(value)}>{typeLabel(value)}</button>)}</div></div>
     {error && <p className="order-note">{error}</p>}
-    <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>{tr("Loại món", "Artikeltyp")}</th><th>{tr("Nhóm menu", "Menügruppe")}</th><th>{tr("Giá", "Preis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td><b>{typeLabel(item.item_type ?? "FOOD")}</b></td><td>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td><strong>{money(item.price)}</strong></td><td><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td><div className="nav-actions"><button className="icon-btn" onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
+    <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>{tr("Loại món", "Artikeltyp")}</th><th>{tr("Nhóm menu", "Menügruppe")}</th><th>{tr("Giá buffet", "Buffetpreis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td><b>{typeLabel(item.item_type ?? "FOOD")}</b></td><td>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td><strong>{item.included_in_buffet !== false ? tr("Đã bao gồm", "Inklusive") : `+${money(item.extra_price ?? 0)}`}</strong></td><td><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td><div className="nav-actions"><button className="icon-btn" onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
     {modal && <div className="modal-backdrop" onClick={() => setModal(false)}><div className="modal menu-edit-modal" onClick={event => event.stopPropagation()}><div className="drawer-head"><h2>{editing ? tr("Chỉnh sửa món", "Gericht bearbeiten") : tr("Thêm món", "Gericht hinzufügen")}</h2><button className="icon-btn" onClick={() => setModal(false)}><X size={17} /></button></div><div className="form-grid">
       <label className="form-group">Tên món (VI)<input className="form-input" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label><label className="form-group">Name (DE)<input className="form-input" value={form.name_de} onChange={event => setForm({ ...form, name_de: event.target.value })} /></label>
-      <label className="form-group">{tr("Giá (EUR)", "Preis (EUR)")}<input className="form-input" inputMode="decimal" placeholder="0,00" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /></label><label className="form-group">{tr("Nhóm hiển thị trên menu", "Menügruppe")}<select className="form-input" value={form.category_id} onChange={event => setForm({ ...form, category_id: event.target.value })}>{categories.map(category => <option value={category.id} key={category.id}>{locale === "de" ? category.name_de ?? category.name : category.name}</option>)}</select><small>{tr("Dùng để tạo các tab trên menu khách và POS.", "Erzeugt die Tabs im Gastmenü und POS.")}</small></label>
+      <label className="form-group">{tr("Giá gốc tham khảo (EUR)", "Referenzpreis (EUR)")}<input className="form-input" inputMode="decimal" placeholder="0,00" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /><small>{tr("Không dùng để tính bill buffet.", "Wird nicht für die Buffetabrechnung verwendet.")}</small></label><label className="form-group">{tr("Nhóm hiển thị trên menu", "Menügruppe")}<select className="form-input" value={form.category_id} onChange={event => setForm({ ...form, category_id: event.target.value })}>{categories.map(category => <option value={category.id} key={category.id}>{locale === "de" ? category.name_de ?? category.name : category.name}</option>)}</select><small>{tr("Dùng để tạo các tab trên menu khách và POS.", "Erzeugt die Tabs im Gastmenü und POS.")}</small></label>
+      <label className="form-group buffet-toggle"><span><input type="checkbox" checked={form.included_in_buffet} onChange={event => setForm({ ...form, included_in_buffet: event.target.checked, extra_price: event.target.checked ? "0,00" : form.extra_price })} /> {tr("Đã bao gồm trong buffet", "Im Buffet enthalten")}</span><small>{tr("Món thường sẽ không hiển thị giá và không cộng thêm vào bill.", "Normale Artikel werden nicht zusätzlich berechnet.")}</small></label>
+      {!form.included_in_buffet && <label className="form-group">{tr("Giá phụ thu mỗi phần (EUR)", "Aufpreis pro Portion (EUR)")}<input className="form-input" inputMode="decimal" placeholder="3,00" value={form.extra_price} onChange={event => setForm({ ...form, extra_price: event.target.value })} /><small>{tr("Ví dụ Salmon Sashimi +3,00 €.", "Zum Beispiel Salmon Sashimi +3,00 €.")}</small></label>}
       <label className="form-group">{tr("Loại món", "Artikeltyp")}<select className="form-input" value={form.item_type} onChange={event => setForm({ ...form, item_type: event.target.value as FormState["item_type"] })}><option value="FOOD">{typeLabel("FOOD")}</option><option value="COMBO">{typeLabel("COMBO")}</option><option value="DRINK">{typeLabel("DRINK")}</option></select><small>{tr("Dùng để phân loại đồ ăn, combo và đồ uống; không tạo tab menu mới.", "Klassifiziert Speisen, Combos und Getränke; erzeugt keinen Menü-Tab.")}</small></label>
       <label className="form-group">Mô tả (VI)<textarea className="form-input" rows={3} value={form.description} onChange={event => setForm({ ...form, description: event.target.value })} /></label><label className="form-group">Beschreibung (DE)<textarea className="form-input" rows={3} value={form.description_de} onChange={event => setForm({ ...form, description_de: event.target.value })} /></label>
       <label className="form-group wide">Image URL<input className="form-input" value={form.image_url} onChange={event => setForm({ ...form, image_url: event.target.value })} /></label><label className="secondary-btn"><ImageUp size={15} />{uploading ? "…" : tr("Tải ảnh lên", "Bild hochladen")}<input hidden type="file" accept="image/*" disabled={uploading} onChange={event => event.target.files?.[0] && upload(event.target.files[0])} /></label>
