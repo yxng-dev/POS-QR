@@ -9,7 +9,8 @@ import type { Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
-type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
+type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid" | "stale_session";
+type BoundSession = { id: string; nonce: string };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 const buffetPrice = (item: MenuItem) => item.included_in_buffet === false ? (item.extra_price ?? 0) : 0;
 
@@ -31,26 +32,41 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [nextRoundAt, setNextRoundAt] = useState<number | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
+  const [boundSession, setBoundSession] = useState<BoundSession | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
     let active = true;
     const refreshState = async () => {
       const guestToken = window.localStorage.getItem("humami-guest-token");
+      const bindingKey = `humami-bound-session:${tableToken}`;
+      let expected: BoundSession | null = null;
+      try {
+        expected = JSON.parse(window.sessionStorage.getItem(bindingKey) ?? "null") as BoundSession | null;
+      } catch {
+        window.sessionStorage.removeItem(bindingKey);
+      }
       const { data } = await supabase.rpc("get_guest_qr_state", {
         p_table_token: tableToken,
         p_guest_token: guestToken,
+        p_expected_session_id: expected?.id ?? null,
+        p_expected_session_nonce: expected?.nonce ?? null,
       });
       if (!active || !data) return;
-      const state = data as { state?: GuestOrderState; table_status?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string };
+      const state = data as { state?: GuestOrderState; table_status?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; session_id?: string; session_nonce?: string };
       const nextState = state.state ?? "available";
+      if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
+        expected = { id: state.session_id, nonce: state.session_nonce };
+        window.sessionStorage.setItem(bindingKey, JSON.stringify(expected));
+      }
+      setBoundSession(expected);
       setGuestTableStatus(state.table_status ?? "available");
       setGuestCount(state.guest_count ?? 0);
       setRoundLimit(state.round_item_limit ?? 0);
       setNextRoundAt(state.next_round_at ? Date.parse(state.next_round_at) : null);
       setExpiresAt(state.expires_at ? Date.parse(state.expires_at) : null);
       setGuestState(nextState);
-      if (["payment_pending", "paying", "cleaning", "paid"].includes(nextState)) {
+      if (["payment_pending", "paying", "cleaning", "paid", "stale_session"].includes(nextState)) {
         setCart([]);
         setDrawer(false);
       }
@@ -116,10 +132,12 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   function startNewVisit() {
     window.localStorage.setItem("humami-guest-token", crypto.randomUUID());
     window.localStorage.removeItem(`humami-pending-order:${tableToken}`);
+    window.sessionStorage.removeItem(`humami-bound-session:${tableToken}`);
     setCart([]);
     setDrawer(false);
     setToast("");
-    setGuestState("available");
+    setBoundSession(null);
+    window.location.reload();
   }
 
   async function submitOrder() {
@@ -138,10 +156,13 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           requestId = crypto.randomUUID();
           window.localStorage.setItem(requestStorageKey, requestId);
         }
+        if (!boundSession) throw new Error(locale === "vi" ? "Phiên bàn chưa được xác nhận. Vui lòng tải lại trang." : "Tischsitzung nicht bestätigt. Bitte Seite neu laden.");
         const { error } = await supabase.rpc("place_guest_qr_order", {
           p_table_token: tableToken,
           p_guest_token: guestToken,
           p_idempotency_key: requestId,
+          p_expected_session_id: boundSession.id,
+          p_expected_session_nonce: boundSession.nonce,
           p_items: cart.map((line) => ({
             menu_item_id: line.item.id,
             quantity: line.quantity,
@@ -218,6 +239,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      {guestState === "stale_session" && <div className="guest-session-closed"><div><X size={34} /><h2>{locale === "vi" ? "Phiên gọi món đã thay đổi" : "Die Tischsitzung wurde geändert"}</h2><p>{locale === "vi" ? "Phiên cũ đã kết thúc. Vui lòng quét lại mã QR trên bàn để bắt đầu lượt mới." : "Die vorherige Sitzung ist beendet. Bitte scannen Sie den QR-Code am Tisch erneut."}</p><button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu phiên mới" : "Neue Sitzung starten"}</button></div></div>}
       {guestState === "not_open" && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Bàn chưa được mở" : "Tisch ist noch geschlossen"}</h2><p>{locale === "vi" ? "Vui lòng nhờ nhân viên mở bàn và nhập số lượng khách trước khi gọi món." : "Bitte lassen Sie den Tisch zuerst vom Personal öffnen."}</p></div></div>}
       {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p></div></div>}
       {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}

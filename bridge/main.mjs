@@ -1,7 +1,7 @@
 import { app, BrowserWindow, Menu, Tray, nativeImage, shell } from "electron";
 import { createClient } from "@supabase/supabase-js";
 import { createServer } from "node:http";
-import { appendFile, mkdir, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { config as loadEnv } from "dotenv";
 
@@ -38,6 +38,28 @@ let processing = false;
 let shuttingDown = false;
 const queue = [];
 const queuedIds = new Set();
+const completedPrints = new Set();
+const completedPrintsFile = join(app.getPath("userData"), "completed-print-jobs.json");
+
+async function loadCompletedPrints() {
+  try {
+    const values = JSON.parse(await readFile(completedPrintsFile, "utf8"));
+    for (const value of Array.isArray(values) ? values : []) completedPrints.add(String(value));
+  } catch { /* first run or an unreadable cache starts clean */ }
+}
+
+async function rememberCompletedPrint(job) {
+  completedPrints.add(String(job.id));
+  if (job.idempotency_key) completedPrints.add(`key:${job.idempotency_key}`);
+  const values = [...completedPrints].slice(-4000);
+  completedPrints.clear();
+  for (const value of values) completedPrints.add(value);
+  await writeFile(completedPrintsFile, JSON.stringify(values), "utf8");
+}
+
+function wasAlreadyPrinted(job) {
+  return completedPrints.has(String(job.id)) || (job.idempotency_key && completedPrints.has(`key:${job.idempotency_key}`));
+}
 
 function errorText(error) {
   return error instanceof Error ? error.message : String(error);
@@ -183,6 +205,7 @@ async function authenticate() {
 
 function enqueue(job) {
   if (!job?.id || job.status !== "queued" || queuedIds.has(job.id)) return;
+  if (job.next_retry_at && Date.parse(job.next_retry_at) > Date.now()) return;
   queuedIds.add(job.id);
   queue.push(job);
   updateTray();
@@ -205,20 +228,39 @@ async function processQueue() {
       if (claimError) throw claimError;
       claimed = data;
       if (!claimed) continue;
+      if (wasAlreadyPrinted(claimed)) {
+        await reportResult(claimed.id, "done", null);
+        await log("info", "duplicate print suppressed", { id: claimed.id, idempotency_key: claimed.idempotency_key });
+        continue;
+      }
       await log("info", "printing job", { id: claimed.id, type: claimed.job_type, station: claimed.station });
       const printed = await silentPrint(claimed);
       printCompleted = true;
+      await rememberCompletedPrint(claimed);
       await reportResult(claimed.id, "done", null);
       await log("info", "job done", { id: claimed.id, ...printed });
     } catch (error) {
       const message = errorText(error);
-      if (!printCompleted && claimed) await reportResult(claimed.id, "failed", message).catch(reportError => log("error", "failed result callback", { id: claimed.id, error: errorText(reportError) }));
+      if (!printCompleted && claimed) await reportFailure(claimed, message).catch(reportError => log("error", "failed result callback", { id: claimed.id, error: errorText(reportError) }));
       await log("error", printCompleted ? "done result callback failed" : "job failed", { id: job.id, error: message });
     }
     updateTray();
   }
   processing = false;
   updateTray();
+}
+
+async function reportFailure(job, errorMessage) {
+  const attempts = Number(job.attempts || 1);
+  const maxAttempts = Number(job.max_attempts || 5);
+  const exhausted = attempts >= maxAttempts;
+  const retryDelaySeconds = Math.min(300, 5 * (2 ** Math.max(0, attempts - 1)));
+  const patch = exhausted
+    ? { status: "failed", error_message: errorMessage, finished_at: new Date().toISOString(), dead_lettered_at: new Date().toISOString(), last_attempt_at: new Date().toISOString() }
+    : { status: "queued", error_message: errorMessage, bridge_id: null, started_at: null, finished_at: null, last_attempt_at: new Date().toISOString(), next_retry_at: new Date(Date.now() + retryDelaySeconds * 1000).toISOString() };
+  const { error } = await supabase.from("print_jobs").update(patch).eq("id", job.id);
+  if (error) throw error;
+  await log(exhausted ? "error" : "info", exhausted ? "job moved to dead letter" : "job scheduled for retry", { id: job.id, attempts, max_attempts: maxAttempts, retry_delay_seconds: exhausted ? null : retryDelaySeconds });
 }
 
 async function reportResult(jobId, status, errorMessage) {
@@ -234,7 +276,7 @@ async function reportResult(jobId, status, errorMessage) {
 
 async function recoverQueuedJobs() {
   if (!supabase) return;
-  const { data, error } = await supabase.from("print_jobs").select("*").eq("status", "queued").order("created_at").limit(100);
+  const { data, error } = await supabase.from("print_jobs").select("*").eq("status", "queued").or(`next_retry_at.is.null,next_retry_at.lte.${new Date().toISOString()}`).order("created_at").limit(100);
   if (error) return log("error", "queue recovery failed", { error: error.message });
   for (const job of data || []) enqueue(job);
 }
@@ -308,6 +350,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 app.whenReady().then(async () => {
   app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true, name: "Humami Print Bridge" });
   tray = new Tray(trayIcon());
+  await loadCompletedPrints();
   updateTray();
   startDiscoveryServer();
   if (missingConfig.length) {

@@ -166,6 +166,7 @@ export default function SettingsPage() {
   async function retryPrintJob(job: PrintJobRow) {
     const { error } = await supabase.from("print_jobs").update({
       status: "queued", attempts: 0, error_message: null, started_at: null, finished_at: null,
+      next_retry_at: null, last_attempt_at: null, dead_lettered_at: null, bridge_id: null,
     }).eq("id", job.id);
     if (error) setMessage(error.message); else await load();
   }

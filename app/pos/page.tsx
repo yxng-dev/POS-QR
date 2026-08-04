@@ -377,6 +377,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           job_type: "kitchen" as const,
           station,
           order_id: selectedOrder.id,
+          idempotency_key: `kitchen-reprint:${item.id}:${crypto.randomUUID()}`,
           payload: {
             order_number: selectedOrder.order_number,
             table: selectedTable?.number,
@@ -628,6 +629,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       job_type: "provisional",
       station: "CASHIER",
       order_id: selectedOrder.id,
+      idempotency_key: `provisional:${selectedOrder.id}:${crypto.randomUUID()}`,
       payload: {
         order_number: selectedOrder.order_number,
         created_at: selectedOrder.created_at,
