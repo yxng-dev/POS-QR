@@ -40,6 +40,8 @@ type PosOrder = {
   status: OrderStatus;
   created_at: string;
   order_items: PosItem[];
+  session_id: string | null;
+  session: { id: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number } | null;
 };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 
@@ -59,6 +61,9 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const [categories, setCategories] = useState<Category[]>(cachedCatalog?.categories ?? []);
   const [menu, setMenu] = useState<MenuItem[]>(cachedCatalog?.menu ?? []);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
+  const [openingTable, setOpeningTable] = useState<TableRow | null>(null);
+  const [openingGuests, setOpeningGuests] = useState(1);
+  const [openingBusy, setOpeningBusy] = useState(false);
   const [categoryId, setCategoryId] = useState("all");
   const [query, setQuery] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -99,7 +104,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,order_number,status,created_at,order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type))")
+        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type))")
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
@@ -117,7 +122,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       const storedTableId = window.localStorage.getItem("humami-pos-table");
       const storedTable = tableRows.find(table => table.id === storedTableId);
       const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
-      selectTable((storedTable ?? occupiedTable ?? tableRows[0]).id);
+      if (storedTable?.status !== "available" || occupiedTable) selectTable((storedTable?.status !== "available" ? storedTable : occupiedTable)!.id);
     }
     setOperationsReady(true);
   }, [cache, floorOnly, selectTable]);
@@ -283,6 +288,8 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           order_number: 0,
           status: "pending",
           created_at: new Date().toISOString(),
+          session_id: null,
+          session: null,
           order_items: [optimisticItem],
         }, ...current];
       }
@@ -326,6 +333,37 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       scheduleOperationsRefresh();
     }
     setSavingId(null);
+  }
+
+  async function openTableForGuests() {
+    if (!openingTable) return;
+    setOpeningBusy(true);
+    setMessage("");
+    const { error } = await supabase.rpc("open_staff_table_order", {
+      p_table_id: openingTable.id,
+      p_guest_count: Math.max(1, Math.min(99, openingGuests)),
+    });
+    setOpeningBusy(false);
+    if (error) { setMessage(error.message); return; }
+    const tableId = openingTable.id;
+    setOpeningTable(null);
+    await refreshOperationsNow();
+    selectTable(tableId);
+  }
+
+  async function overrideRoundWait() {
+    if (!selectedOrder?.session_id) return;
+    const reason = window.prompt(tr("Lý do cho phép gọi vòng sớm", "Grund für vorzeitige Runde"));
+    if (!reason?.trim()) return;
+    const { error } = await supabase.rpc("override_ordering_round", { p_session_id: selectedOrder.session_id, p_reason: reason.trim() });
+    setMessage(error ? error.message : tr("Đã mở vòng gọi món mới", "Neue Bestellrunde freigegeben"));
+    if (!error) await refreshOperationsNow();
+  }
+
+  function handleTableClick(table: TableRow, occupied: boolean) {
+    if (occupied || table.status !== "available") { selectTable(table.id); return; }
+    setOpeningGuests(1);
+    setOpeningTable(table);
   }
 
   async function submitKitchen(showConfirmation = true) {
@@ -641,7 +679,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               const summary = tableSummary(table);
               const status = summary.order ? "occupied" : table.status;
               return (
-                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => selectTable(table.id)}>
+                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => handleTableClick(table, !!summary.order)}>
                   <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
                   {status === "available"
                     ? <div className="pos-empty-table"><small>{tr("Sẵn sàng phục vụ", "Bereit")}</small><i><Plus size={20} /></i></div>
@@ -651,6 +689,15 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
             })}
           </div>
         </section>
+        {openingTable && <div className="modal-backdrop" onClick={() => setOpeningTable(null)}>
+          <section className="pos-checkout-modal pos-open-table-modal" onClick={event => event.stopPropagation()}>
+            <header><div><p>TABLE SESSION</p><h2>{tr("Mở bàn", "Tisch öffnen")} {openingTable.label || openingTable.number}</h2></div><button onClick={() => setOpeningTable(null)}><X size={18} /></button></header>
+            <label>{tr("Số lượng khách", "Anzahl der Gäste")}<input type="number" min="1" max="99" value={openingGuests} onChange={event => setOpeningGuests(Number(event.target.value) || 1)} /></label>
+            <div className="open-table-policy"><b>{openingGuests * 5} {tr("món / vòng", "Artikel / Runde")}</b><span>{tr("Mỗi người 5 món · vòng mới sau 10 phút · gọi món trong 120 phút", "5 Artikel pro Gast · neue Runde nach 10 Minuten · 120 Minuten Bestellzeit")}</span></div>
+            {message && <p className="form-error">{message}</p>}
+            <button className="primary-btn full" disabled={openingBusy} onClick={openTableForGuests}>{openingBusy ? tr("Đang mở…", "Wird geöffnet…") : tr("Xác nhận mở bàn", "Tisch öffnen")}</button>
+          </section>
+        </div>}
       </main>
     );
   }
@@ -693,6 +740,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           <div className="pos-cart-head">
             <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small></div>
             <div className="pos-cart-head-actions">
+              {!!selectedOrder?.session?.last_round_submitted_at && <button className="transfer-action" title={tr("Cho phép vòng mới", "Neue Runde freigeben")} onClick={overrideRoundWait}><Utensils size={19} /></button>}
               {!!selectedOrder?.order_items.length && <button className="transfer-action" title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>}
               <button className="custom-action" title={tr("Món ngoài menu", "Außerhalb Speisekarte")} onClick={() => { setMessage(""); setCustomLineOpen(true); }}><ClipboardPlus size={19} /></button>
               {!!selectedOrder?.order_items.length && <button className="split-action" title={tr("Tách bàn", "Tisch aufteilen")} onClick={() => openTableAction("split")}><Split size={19} /></button>}

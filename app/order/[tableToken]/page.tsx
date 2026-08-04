@@ -9,7 +9,7 @@ import type { Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
-type GuestOrderState = "available" | "open" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
+type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
@@ -25,6 +25,11 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [submitting, setSubmitting] = useState(false);
   const [guestState, setGuestState] = useState<GuestOrderState>("available");
   const [guestTableStatus, setGuestTableStatus] = useState("available");
+  const [guestCount, setGuestCount] = useState(0);
+  const [roundLimit, setRoundLimit] = useState(0);
+  const [nextRoundAt, setNextRoundAt] = useState<number | null>(null);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
@@ -36,8 +41,13 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         p_guest_token: guestToken,
       });
       if (!active || !data) return;
-      const nextState = (data as { state?: GuestOrderState }).state ?? "available";
-      setGuestTableStatus((data as { table_status?: string }).table_status ?? "available");
+      const state = data as { state?: GuestOrderState; table_status?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string };
+      const nextState = state.state ?? "available";
+      setGuestTableStatus(state.table_status ?? "available");
+      setGuestCount(state.guest_count ?? 0);
+      setRoundLimit(state.round_item_limit ?? 0);
+      setNextRoundAt(state.next_round_at ? Date.parse(state.next_round_at) : null);
+      setExpiresAt(state.expires_at ? Date.parse(state.expires_at) : null);
       setGuestState(nextState);
       if (["payment_pending", "paying", "cleaning", "paid"].includes(nextState)) {
         setCart([]);
@@ -56,6 +66,11 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   }, [tableToken]);
 
   useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (!isSupabaseConfigured) return;
     fetch("/api/menu").then(response => response.ok ? response.json() : null).then(data => {
       if (data?.categories?.length) setCategories(data.categories);
@@ -70,9 +85,15 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   });
   const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
   const total = cart.reduce((sum, line) => sum + line.item.price * line.quantity, 0);
+  const countedQuantity = cart.reduce((sum, line) => sum + (line.item.item_type === "DRINK" ? 0 : line.quantity), 0);
+  const cooldownSeconds = nextRoundAt ? Math.max(0, Math.ceil((nextRoundAt - now) / 1000)) : 0;
+  const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
+  const canOrder = guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0;
+  const clock = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
   function add(item: MenuItem) {
-    if (["payment_pending", "paying", "cleaning", "paid"].includes(guestState)) return;
+    if (!canOrder) { setToast(cooldownSeconds ? `Vòng tiếp theo sau ${clock(cooldownSeconds)}` : "Hiện chưa thể gọi món"); return; }
+    if (item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(`Đã đủ ${roundLimit} món trong vòng này`); return; }
     setCart((current) => {
       const found = current.find((line) => line.item.id === item.id);
       return found
@@ -84,6 +105,8 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   }
 
   function update(id: string, delta: number) {
+    const line = cart.find(entry => entry.item.id === id);
+    if (delta > 0 && line?.item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(`Đã đủ ${roundLimit} món trong vòng này`); return; }
     setCart((current) => current
       .map((line) => line.item.id === id ? { ...line, quantity: line.quantity + delta } : line)
       .filter((line) => line.quantity > 0));
@@ -127,6 +150,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         if (error) throw error;
         window.localStorage.removeItem(requestStorageKey);
         setGuestState("open");
+        setNextRoundAt(Date.now() + 10 * 60 * 1000);
       }
       setCart([]);
       setDrawer(false);
@@ -153,6 +177,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           </button>
         </div>
       </nav>
+      {guestCount > 0 && <div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món vòng này" : "Artikel dieser Runde"}</span><span>{cooldownSeconds > 0 ? `${locale === "vi" ? "Vòng tiếp theo" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : `${locale === "vi" ? "Thời gian còn lại" : "Restzeit"}: ${clock(remainingSeconds)}`}</span></div>}
       <section className="page-wrap">
         <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
         <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
@@ -187,11 +212,13 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
                 <div className="qty-control"><button onClick={() => update(line.item.id, -1)}><Minus size={13} /></button><strong>{line.quantity}</strong><button onClick={() => update(line.item.id, 1)}><Plus size={13} /></button></div>
               </div>
             ))}
-            {cart.length > 0 && <><div className="checkout-summary"><span>{locale === "vi" ? "Tạm tính" : "Zwischensumme"}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : (locale === "vi" ? "Gửi đơn" : "Bestellung senden")}</button></>}
+            {cart.length > 0 && <><div className="checkout-summary"><span>{locale === "vi" ? "Tạm tính" : "Zwischensumme"}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting || !canOrder || countedQuantity > roundLimit} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : cooldownSeconds ? `${locale === "vi" ? "Chờ vòng mới" : "Warten"} ${clock(cooldownSeconds)}` : (locale === "vi" ? "Gửi đơn" : "Bestellung senden")}</button></>}
           </aside>
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      {guestState === "not_open" && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Bàn chưa được mở" : "Tisch ist noch geschlossen"}</h2><p>{locale === "vi" ? "Vui lòng nhờ nhân viên mở bàn và nhập số lượng khách trước khi gọi món." : "Bitte lassen Sie den Tisch zuerst vom Personal öffnen."}</p></div></div>}
+      {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p></div></div>}
       {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}
       {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{guestTableStatus === "available" ? (locale === "vi" ? "Bàn đã sẵn sàng. Bạn có thể bắt đầu một lượt gọi món hoàn toàn mới." : "Der Tisch ist bereit. Sie können eine neue Bestellung beginnen.") : (locale === "vi" ? "Cảm ơn quý khách. Vui lòng chờ nhân viên chuẩn bị lại bàn nếu muốn gọi lượt mới." : "Vielen Dank. Bitte warten Sie, bis der Tisch wieder freigegeben wurde.")}</p>{guestTableStatus === "available" && <button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu lượt gọi món mới" : "Neue Bestellung beginnen"}</button>}</div></div>}
     </main>
