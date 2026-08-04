@@ -74,13 +74,22 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       }
     };
     void refreshState();
-    const timer = window.setInterval(refreshState, 15000);
+    const timer = window.setInterval(refreshState, 3000);
+    const channel = supabase.channel(`guest-table-state:${tableToken}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "restaurant_tables" }, () => void refreshState())
+      .subscribe(status => { if (status === "SUBSCRIBED") void refreshState(); });
     const onFocus = () => void refreshState();
+    const onVisibility = () => { if (document.visibilityState === "visible") void refreshState(); };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
       window.clearInterval(timer);
+      void supabase.removeChannel(channel);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [tableToken]);
 
