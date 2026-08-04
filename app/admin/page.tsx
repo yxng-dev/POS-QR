@@ -92,6 +92,10 @@ export default function AdminPage() {
   async function save() {
     const euroPrice = Number(form.price.trim().replace(",", "."));
     const extraPrice = Number(form.extra_price.trim().replace(",", "."));
+    if (!form.included_in_buffet && (!Number.isFinite(extraPrice) || extraPrice <= 0)) {
+      setError(tr("Món phụ thu cần có giá lớn hơn 0 €.", "Ein Zuschlag muss größer als 0 € sein."));
+      return;
+    }
     const parsed = schema.safeParse({ ...form, price: Math.round(euroPrice * 100), extra_price: Math.round(extraPrice * 100) });
     if (!parsed.success) { setError(tr("Vui lòng kiểm tra đầy đủ thông tin món.", "Bitte alle Angaben prüfen.")); return; }
     const payload = {

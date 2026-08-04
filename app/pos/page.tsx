@@ -121,7 +121,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       }
       const storedTableId = window.localStorage.getItem("humami-pos-table");
       const storedTable = tableRows.find(table => table.id === storedTableId);
-      const occupiedTable = tableRows.find(table => orderRows.some(order => order.table_id === table.id));
+      const occupiedTable = tableRows.find(table => table.status !== "available");
       if (storedTable?.status !== "available" || occupiedTable) selectTable((storedTable?.status !== "available" ? storedTable : occupiedTable)!.id);
     }
     setOperationsReady(true);
@@ -677,9 +677,9 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           <div className="pos-table-grid">
             {tables.map(table => {
               const summary = tableSummary(table);
-              const status = summary.order ? "occupied" : table.status;
+              const status = table.status;
               return (
-                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => handleTableClick(table, !!summary.order)}>
+                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => handleTableClick(table, status !== "available")}>
                   <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
                   {status === "available"
                     ? <div className="pos-empty-table"><small>{tr("Sẵn sàng phục vụ", "Bereit")}</small><i><Plus size={20} /></i></div>

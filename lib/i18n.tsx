@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 
 export type Locale = "vi" | "de";
 type Dictionary = Record<string, string>;
@@ -59,16 +59,23 @@ type I18nContextValue = {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => {
-    if (typeof window === "undefined") return "vi";
-    const saved = window.localStorage.getItem("humami-locale");
-    return saved === "de" ? "de" : "vi";
-  });
+  const locale = useSyncExternalStore<Locale>(
+    (notify) => {
+      window.addEventListener("storage", notify);
+      window.addEventListener("humami-locale-change", notify);
+      return () => {
+        window.removeEventListener("storage", notify);
+        window.removeEventListener("humami-locale-change", notify);
+      };
+    },
+    () => window.localStorage.getItem("humami-locale") === "de" ? "de" as Locale : "vi" as Locale,
+    () => "vi" as Locale,
+  );
 
   function setLocale(next: Locale) {
-    setLocaleState(next);
     window.localStorage.setItem("humami-locale", next);
     document.documentElement.lang = next;
+    window.dispatchEvent(new Event("humami-locale-change"));
   }
 
   const value = useMemo(() => ({
