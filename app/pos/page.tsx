@@ -553,6 +553,14 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setCheckoutOpen(true);
   }
 
+  async function closeCheckout() {
+    setCheckoutOpen(false);
+    if (!selectedOrder?.id) return;
+    const { error } = await supabase.rpc("cancel_session_payment", { p_order_id: selectedOrder.id });
+    if (error) setMessage(error.message);
+    else scheduleOperationsRefresh();
+  }
+
   async function prepareCheckout() {
     if (!totalQty) return;
     if (draftQty > 0 && !(await submitKitchen(false))) return;
@@ -820,9 +828,9 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           <button className="pos-confirm-payment" disabled={!targetTableId || (tableAction === "split" && !Object.values(tableSplitQuantities).some(quantity => quantity > 0)) || savingId === "table-action"} onClick={tableAction === "transfer" ? transferTable : splitItemsToTable}>{savingId === "table-action" ? "…" : tableAction === "transfer" ? tr("Xác nhận chuyển bàn", "Tischwechsel bestätigen") : tr(`Tách ${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} món`, `${Object.values(tableSplitQuantities).reduce((sum, quantity) => sum + quantity, 0)} Artikel verschieben`)}<ArrowRightLeft size={18} /></button>
         </section>
       </div>}
-      {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => setCheckoutOpen(false)}>
+      {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => void closeCheckout()}>
         <section className="pos-checkout-modal" onClick={event => event.stopPropagation()}>
-          <header><div><p>CHECKOUT · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => setCheckoutOpen(false)}><X size={18} /></button></header>
+          <header><div><p>CHECKOUT · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => void closeCheckout()}><X size={18} /></button></header>
           <div className="pos-payment-methods">
             <button className={paymentMethod === "cash" ? "active" : ""} onClick={() => setPaymentMethod("cash")}><Banknote size={21} /><span>{tr("Tiền mặt", "Bar")}</span></button>
             <button className={paymentMethod === "card" ? "active" : ""} onClick={() => setPaymentMethod("card")}><CreditCard size={21} /><span>{tr("Thẻ", "Karte")}</span></button>
