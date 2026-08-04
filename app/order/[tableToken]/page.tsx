@@ -109,6 +109,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
   const canOrder = guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0;
   const clock = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
+  const sessionClock = (seconds: number) => `${Math.floor(seconds / 3600).toString().padStart(2, "0")}:${Math.floor((seconds % 3600) / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
   function add(item: MenuItem) {
     if (!canOrder) { setToast(cooldownSeconds ? `Vòng tiếp theo sau ${clock(cooldownSeconds)}` : "Hiện chưa thể gọi món"); return; }
@@ -201,7 +202,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           </button>
         </div>
       </nav>
-      {guestCount > 0 && <div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món vòng này" : "Artikel dieser Runde"}</span><span>{cooldownSeconds > 0 ? `${locale === "vi" ? "Vòng tiếp theo" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : `${locale === "vi" ? "Thời gian còn lại" : "Restzeit"}: ${clock(remainingSeconds)}`}</span></div>}
+      {guestCount > 0 && <div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món vòng này" : "Artikel dieser Runde"}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>}
       <section className="page-wrap">
         <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
         <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
