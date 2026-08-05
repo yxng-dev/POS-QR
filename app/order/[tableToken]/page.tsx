@@ -26,6 +26,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [toast, setToast] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [guestState, setGuestState] = useState<GuestOrderState>("available");
+  const [guestStateReady, setGuestStateReady] = useState(false);
   const [guestTableStatus, setGuestTableStatus] = useState("available");
   const [guestCount, setGuestCount] = useState(0);
   const [guestTableNumber, setGuestTableNumber] = useState<string | null>(null);
@@ -48,13 +49,19 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       } catch {
         window.sessionStorage.removeItem(bindingKey);
       }
-      const { data } = await supabase.rpc("get_guest_qr_state", {
+      const { data, error } = await supabase.rpc("get_guest_qr_state", {
         p_table_token: tableToken,
         p_guest_token: guestToken,
         p_expected_session_id: expected?.id ?? null,
         p_expected_session_nonce: expected?.nonce ?? null,
       });
-      if (!active || !data) return;
+      if (!active) return;
+      if (error || !data) {
+        setGuestStateReady(true);
+        setGuestState("invalid");
+        setToast(error?.message ?? (locale === "vi" ? "Không thể kiểm tra phiên bàn" : "Tischsitzung konnte nicht geprüft werden"));
+        return;
+      }
       const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string };
       const nextState = state.state ?? "available";
       if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
@@ -76,6 +83,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         }
       }
       setGuestState(nextState);
+      setGuestStateReady(true);
       if (["payment_pending", "paying", "cleaning", "paid", "stale_session"].includes(nextState)) {
         setCart([]);
         setDrawer(false);
@@ -99,7 +107,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       window.removeEventListener("pageshow", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [tableToken]);
+  }, [tableToken, locale]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now() + serverOffsetMs), 1000);
@@ -124,7 +132,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const countedQuantity = cart.reduce((sum, line) => sum + (line.item.item_type === "DRINK" ? 0 : line.quantity), 0);
   const cooldownSeconds = nextRoundAt ? Math.max(0, Math.ceil((nextRoundAt - now) / 1000)) : 0;
   const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
-  const canOrder = guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0;
+  const canOrder = tableToken.startsWith("demo") || (guestStateReady && guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0);
   const clock = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
   const sessionClock = (seconds: number) => `${Math.floor(seconds / 3600).toString().padStart(2, "0")}:${Math.floor((seconds % 3600) / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 
@@ -234,7 +242,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
               <div className={`food-image ${item.image_url ? "" : "food-image-empty"}`} style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>{!item.image_url && <Utensils size={28} />}</div>
               <div className="food-body">
                 <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p>{item.included_in_buffet === false && <span className="price buffet-extra">+{money(item.extra_price ?? 0)}</span>}</div>
-                <button className="round-btn" onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>
+                <button className="round-btn" disabled={!canOrder} onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>
               </div>
             </article>
           ))}
@@ -259,6 +267,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}
+      {!guestStateReady && !tableToken.startsWith("demo") && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Đang kiểm tra bàn" : "Tisch wird geprüft"}</h2><p>{locale === "vi" ? "Vui lòng chờ trong giây lát…" : "Bitte einen Moment warten…"}</p></div></div>}
       {guestState === "stale_session" && <div className="guest-session-closed"><div><X size={34} /><h2>{locale === "vi" ? "Phiên gọi món đã thay đổi" : "Die Tischsitzung wurde geändert"}</h2><p>{locale === "vi" ? "Phiên cũ đã kết thúc. Vui lòng quét lại mã QR trên bàn để bắt đầu lượt mới." : "Die vorherige Sitzung ist beendet. Bitte scannen Sie den QR-Code am Tisch erneut."}</p><button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu phiên mới" : "Neue Sitzung starten"}</button></div></div>}
       {guestState === "not_open" && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Bàn chưa được mở" : "Tisch ist noch geschlossen"}</h2><p>{locale === "vi" ? "Vui lòng nhờ nhân viên mở bàn và nhập số lượng khách trước khi gọi món." : "Bitte lassen Sie den Tisch zuerst vom Personal öffnen."}</p></div></div>}
       {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p></div></div>}
