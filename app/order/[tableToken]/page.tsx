@@ -33,6 +33,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [nextRoundAt, setNextRoundAt] = useState<number | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [boundSession, setBoundSession] = useState<BoundSession | null>(null);
 
   useEffect(() => {
@@ -54,7 +55,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         p_expected_session_nonce: expected?.nonce ?? null,
       });
       if (!active || !data) return;
-      const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; session_id?: string; session_nonce?: string };
+      const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string };
       const nextState = state.state ?? "available";
       if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
         expected = { id: state.session_id, nonce: state.session_nonce };
@@ -67,6 +68,13 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       setRoundLimit(state.round_item_limit ?? 0);
       setNextRoundAt(state.next_round_at ? Date.parse(state.next_round_at) : null);
       setExpiresAt(state.expires_at ? Date.parse(state.expires_at) : null);
+      if (state.server_time) {
+        const serverNow = Date.parse(state.server_time);
+        if (Number.isFinite(serverNow)) {
+          setServerOffsetMs(serverNow - Date.now());
+          setNow(serverNow);
+        }
+      }
       setGuestState(nextState);
       if (["payment_pending", "paying", "cleaning", "paid", "stale_session"].includes(nextState)) {
         setCart([]);
@@ -94,9 +102,9 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   }, [tableToken]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now() + serverOffsetMs), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [serverOffsetMs]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
