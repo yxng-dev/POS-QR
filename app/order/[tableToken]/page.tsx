@@ -207,7 +207,12 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       setToast("Bếp đã nhận đơn của bạn");
       setTimeout(() => setToast(""), 3000);
     } catch (error) {
-      setToast(error instanceof Error ? error.message : "Chưa thể gửi đơn");
+      const message = error instanceof Error
+        ? error.message
+        : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+          ? error.message
+          : locale === "vi" ? "Chưa thể gửi đơn" : "Bestellung konnte nicht gesendet werden";
+      setToast(message);
     } finally {
       setSubmitting(false);
     }
