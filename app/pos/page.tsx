@@ -269,7 +269,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       menu_item_id: menuItem.id,
       quantity: Math.max(0, quantity),
       note: note ?? null,
-      unit_price: menuItem.included_in_buffet === false ? (menuItem.extra_price ?? 0) : 0,
+      unit_price: menuItem.price,
       status: "confirmed",
       menu_item: menuItem,
       custom_name: null,
@@ -738,7 +738,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
                     {!menuItem.image_url && <Sparkles size={26} />}
                     {!!line?.quantity && <span>{line.quantity}</span>}
                   </button>
-                  <div><h3>{name}</h3><footer><strong>{menuItem.included_in_buffet === false ? `+${money(menuItem.extra_price ?? 0)}` : tr("Đã gồm", "Inklusive")}</strong>{line
+                  <div><h3>{name}</h3><footer><strong>{money(menuItem.price)}</strong>{line
                     ? <div className="pos-qty"><button disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, line.quantity - 1, line.note)}><Minus size={15} /></button><b>{line.quantity}</b><button disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, line.quantity + 1, line.note)}><Plus size={15} /></button></div>
                     : <button className="pos-add" disabled={savingId === menuItem.id} onClick={() => setQuantity(menuItem, 1)}><Plus size={17} /></button>}</footer></div>
                 </article>
