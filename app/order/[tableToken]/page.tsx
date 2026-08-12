@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { Check, Minus, Plus, Search, ShoppingBag, Utensils, X } from "lucide-react";
+import { ArrowRight, Check, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
@@ -13,6 +13,7 @@ type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "
 type BoundSession = { id: string; nonce: string };
 type BuffetGuestSummary = { name_vi: string; name_de: string; quantity: number; unit_price: number };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+const menuItemCode = (name: string) => name.match(/^\s*([A-Za-z]?\d+(?:[.-]\d+)?)/)?.[1] ?? null;
 
 export default function OrderPage({ params }: { params: Promise<{ tableToken: string }> }) {
   const { tableToken } = use(params);
@@ -251,29 +252,65 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       </nav>
       {guestCount > 0 && <><div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món vòng này" : "Artikel dieser Runde"}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>{isBuffet && <div className="guest-buffet-summary"><b>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName}</b><span>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}</span><strong>{locale === "vi" ? "Tổng buffet" : "Buffet gesamt"}: {money(buffetCoverTotal)}</strong></div>}</>}
-      <section className="page-wrap">
-        <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
-        <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
-        {isBuffet && buffetGuestTypes.length > 0 && <div className="guest-type-menu"><span>{locale === "vi" ? "Chọn thực đơn" : "Menü auswählen"}</span><div>{buffetGuestTypes.map(guestType => <button key={guestType.id} className={selectedBuffetGuestTypeId === guestType.id ? "active" : ""} onClick={() => { setActiveBuffetGuestTypeId(guestType.id); setActive("all"); }}>{locale === "de" ? guestType.name_de || guestType.name_vi : guestType.name_vi}</button>)}</div></div>}
-        <label className="menu-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={locale === "vi" ? "Tìm món, số món…" : "Gericht oder Nummer suchen…"} /></label>
-        <div className="tabs">
-          <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}>{locale === "vi" ? "Tất cả" : "Alle"}</button>
-          {menuCategories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{locale === "de" ? category.name_de ?? category.name : category.name}</button>)}
+      <section className="page-wrap order-page-wrap">
+        <header className="order-hero">
+          <div className="order-hero-copy">
+            <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
+            <h1 className="page-title">{locale === "vi" ? "Bạn muốn dùng món gì?" : "Was möchten Sie genießen?"}</h1>
+            <p>{locale === "vi" ? "Chọn thực đơn phù hợp, tìm món yêu thích và thêm vào giỏ." : "Wählen Sie das passende Menü und legen Sie Ihre Favoriten in den Warenkorb."}</p>
+          </div>
+          <div className="order-hero-result"><Sparkles size={18} /><span><b>{visible.length}</b>{locale === "vi" ? " món đang hiển thị" : " Gerichte angezeigt"}</span></div>
+        </header>
+
+        {isBuffet && buffetGuestTypes.length > 0 && <div className="guest-type-menu order-guest-menu">
+          <div className="order-section-head"><span className="order-step">1</span><div><b>{locale === "vi" ? "Chọn thực đơn" : "Menü auswählen"}</b><small>{locale === "vi" ? "Mỗi nhóm khách có danh sách món riêng" : "Jede Gästegruppe hat eine eigene Auswahl"}</small></div></div>
+          <div className="order-guest-tabs">{buffetGuestTypes.map((guestType, index) => {
+            const guestMenuCount = menu.filter(item => item.buffet_guest_type_ids?.includes(guestType.id)).length;
+            const selected = selectedBuffetGuestTypeId === guestType.id;
+            return <button key={guestType.id} className={selected ? "active" : ""} onClick={() => { setActiveBuffetGuestTypeId(guestType.id); setActive("all"); }}><span className="order-guest-index">{index + 1}</span><span><b>{locale === "de" ? guestType.name_de || guestType.name_vi : guestType.name_vi}</b><small>{guestMenuCount} {locale === "vi" ? "món" : "Gerichte"}</small></span>{selected && <Check size={16} />}</button>;
+          })}</div>
+        </div>}
+
+        <div className="order-menu-browser">
+          <div className="order-menu-toolbar">
+            <div className="order-section-head"><span className="order-step">{isBuffet ? "2" : "1"}</span><div><b>{locale === "vi" ? "Tìm món bạn thích" : "Gericht auswählen"}</b><small>{locale === "vi" ? `${guestTypeMenu.length} món trong thực đơn này` : `${guestTypeMenu.length} Gerichte in diesem Menü`}</small></div></div>
+            <label className="menu-search"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={locale === "vi" ? "Tìm tên hoặc số món…" : "Name oder Nummer suchen…"} />{search && <button type="button" onClick={() => setSearch("")} aria-label={locale === "vi" ? "Xóa tìm kiếm" : "Suche löschen"}><X size={15} /></button>}</label>
+          </div>
+          <div className="tabs order-category-tabs">
+            <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}><span>{locale === "vi" ? "Tất cả" : "Alle"}</span><small>{guestTypeMenu.length}</small></button>
+            {menuCategories.map((category) => {
+              const count = guestTypeMenu.filter(item => item.category_id === category.id).length;
+              return <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}><span>{locale === "de" ? category.name_de ?? category.name : category.name}</span><small>{count}</small></button>;
+            })}
+          </div>
         </div>
-        <div className="food-grid">
-          {visible.map((item) => (
-            <article className="food-card" key={item.id}>
-              <div className={`food-image ${item.image_url ? "" : "food-image-empty"}`} style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>{!item.image_url && <Utensils size={28} />}</div>
-              <div className="food-body">
-                <div><h3>{locale === "de" ? item.name_de ?? item.name : item.name}</h3><p>{locale === "de" ? item.description_de ?? item.description : item.description}</p><span className={`price ${isBuffet && item.included_in_buffet === false ? "buffet-extra" : ""}`}>{isBuffet ? item.included_in_buffet !== false ? (locale === "vi" ? "Đã bao gồm" : "Inklusive") : `+${money(item.extra_price ?? 0)}` : money(item.price)}</span></div>
-                <button className="round-btn" disabled={!canOrder} onClick={() => add(item)} aria-label={`Thêm ${item.name}`}><Plus size={18} /></button>
+
+        <div className="food-grid order-food-grid">
+          {visible.map((item) => {
+            const itemName = locale === "de" ? item.name_de ?? item.name : item.name;
+            const itemDescription = locale === "de" ? item.description_de ?? item.description : item.description;
+            const category = categories.find(entry => entry.id === item.category_id);
+            const categoryName = locale === "de" ? category?.name_de ?? category?.name : category?.name;
+            const cartLine = cart.find(line => line.item.id === item.id);
+            const code = menuItemCode(item.name);
+            return <article className={`food-card order-food-card ${item.image_url ? "has-image" : "no-image"}`} key={item.id}>
+              <div className={`food-image ${item.image_url ? "" : "food-image-empty"}`} style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>
+                {!item.image_url && <><span className="food-placeholder-code">{code ?? "•"}</span><Utensils size={24} /></>}
+                {categoryName && <span className="food-category-badge">{categoryName}</span>}
               </div>
-            </article>
-          ))}
-          {!visible.length && <div className="guest-menu-empty"><Utensils size={26} /><b>{locale === "vi" ? "Chưa có món trong thực đơn này" : "Noch keine Gerichte in diesem Menü"}</b><span>{locale === "vi" ? "Bạn có thể chọn thực đơn khác hoặc liên hệ nhân viên." : "Wählen Sie ein anderes Menü oder wenden Sie sich an das Personal."}</span></div>}
+              <div className="food-body">
+                <div className="food-copy"><h3>{itemName}</h3>{itemDescription && <p>{itemDescription}</p>}</div>
+                <footer className="food-card-footer">
+                  <span className={`price ${isBuffet ? item.included_in_buffet !== false ? "buffet-included" : "buffet-extra" : ""}`}>{isBuffet ? item.included_in_buffet !== false ? (locale === "vi" ? "Đã bao gồm" : "Inklusive") : `+${money(item.extra_price ?? 0)}` : money(item.price)}</span>
+                  {cartLine ? <div className="food-card-qty-control"><button onClick={() => update(item.id, -1)} aria-label={locale === "vi" ? `Giảm ${itemName}` : `${itemName} reduzieren`}><Minus size={14} /></button><strong>{cartLine.quantity}</strong><button disabled={!canOrder} onClick={() => update(item.id, 1)} aria-label={locale === "vi" ? `Thêm ${itemName}` : `${itemName} hinzufügen`}><Plus size={14} /></button></div> : <button className="order-add-btn" disabled={!canOrder} onClick={() => add(item)} aria-label={locale === "vi" ? `Thêm ${itemName}` : `${itemName} hinzufügen`}><Plus size={16} />{locale === "vi" ? "Thêm" : "Hinzufügen"}</button>}
+                </footer>
+              </div>
+            </article>;
+          })}
+          {!visible.length && <div className="guest-menu-empty"><Utensils size={26} /><b>{locale === "vi" ? "Không tìm thấy món phù hợp" : "Keine passenden Gerichte gefunden"}</b><span>{locale === "vi" ? "Thử từ khóa khác, đổi danh mục hoặc chọn thực đơn khác." : "Versuchen Sie einen anderen Suchbegriff, eine Kategorie oder ein anderes Menü."}</span></div>}
         </div>
       </section>
-      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span>{quantity} {locale === "vi" ? "món" : "Artikel"}</span><strong>{money(total)}</strong><span>{locale === "vi" ? "Xem giỏ" : "Warenkorb"} →</span></button>}
+      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span className="cart-bar-summary"><ShoppingBag size={20} /><span><b>{quantity} {locale === "vi" ? "món đã chọn" : "Artikel gewählt"}</b><small>{locale === "vi" ? "Chạm để kiểm tra giỏ" : "Warenkorb prüfen"}</small></span></span><strong>{isBuffet && total === 0 ? (locale === "vi" ? "Đã bao gồm" : "Inklusive") : money(total)}</strong><span className="cart-bar-action">{locale === "vi" ? "Xem giỏ" : "Warenkorb"}<ArrowRight size={17} /></span></button>}
       {drawer && (
         <div className="cart-panel" onClick={() => setDrawer(false)}>
           <aside className="cart-drawer" onClick={(event) => event.stopPropagation()}>
