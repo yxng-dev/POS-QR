@@ -1519,7 +1519,18 @@ a { color: inherit; text-decoration: none; }
   .app-nav .icon-btn { width: 38px; height: 38px; }
   .nav-actions { gap: 6px; }
   .guest-round-status { width: calc(100% - 20px); margin-top: 9px; padding: 10px 12px; border-radius: 14px; gap: 7px 12px; font-size: 9px; }
-  .guest-round-status > span:last-child { display: none; }
+  .guest-round-status > span:first-child { width: 100%; }
+  .guest-round-status > span:last-child {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    padding: 4px 8px;
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 999px;
+    color: #ffe0d0;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
   .guest-round-status .round-ready, .guest-round-status .round-waiting { padding: 4px 8px; }
   .guest-buffet-summary { width: calc(100% - 20px); justify-content: flex-start; padding: 9px 11px; font-size: 9px; }
   .guest-buffet-summary strong { width: 100%; padding: 6px 0 0; border-top: 1px solid #e4cdbd; border-left: 0; }
