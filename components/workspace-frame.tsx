@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BarChart3, ChefHat, Grid2X2, History, LayoutGrid, Menu,
-  Settings, ShoppingCart, Table2, UserRound, Utensils,
+  LogOut, MoreHorizontal, Settings, ShoppingCart, Table2, UserRound, Utensils, X,
 } from "lucide-react";
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
@@ -47,13 +47,20 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
   const allowedRoles = allowedByPath[pathname] ?? (pathname.startsWith("/admin") ? ["admin"] : undefined);
   const { staff, loading, signOut } = useStaffAuth(allowedRoles);
   const [cache] = useState(() => new Map<string, unknown>());
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   if (loading || !staff) {
     return <main className="auth-loading"><span className="brand">HUMAMI<span>●</span></span><p>Đang xác thực · Authentifizierung…</p></main>;
   }
 
   const visibleLinks = links.filter(link => link.roles.includes(staff.role));
+  const mobilePrimaryLinks = visibleLinks.slice(0, 4);
+  const mobileExtraLinks = visibleLinks.slice(4);
   const isAdminPage = pathname.startsWith("/admin");
+
+  const isLinkActive = (href: string) => href === "/admin"
+    ? pathname === href
+    : pathname === href || pathname.startsWith(`${href}/`);
 
   return (
     <WorkspaceSessionContext.Provider value={{ staff, signOut, cache }}>
@@ -62,7 +69,7 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
           <Link className="pos-rail-menu" href="/tables" title="Sơ đồ bàn"><Menu size={23} /></Link>
           <div className="pos-rail-main">
             {visibleLinks.map(({ href, label, icon: Icon }) => {
-              const active = href === "/admin" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+              const active = isLinkActive(href);
               return <Link className={active ? "active" : ""} href={href} key={href} title={label} aria-label={label} prefetch>
                 <Icon size={href === "/admin" ? 23 : 21} />
               </Link>;
@@ -72,6 +79,40 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
         <section className={isAdminPage ? "workspace-body pos-module-content" : "workspace-body"}>
           {children}
         </section>
+        <nav className="workspace-mobile-nav" aria-label="Điều hướng chính">
+          {mobilePrimaryLinks.map(({ href, label, icon: Icon }) => (
+            <Link className={isLinkActive(href) ? "active" : ""} href={href} key={href} prefetch>
+              <Icon size={20} />
+              <span>{label}</span>
+            </Link>
+          ))}
+          {mobileExtraLinks.length > 0 && (
+            <button className={mobileMenuOpen ? "active" : ""} type="button" onClick={() => setMobileMenuOpen(true)}>
+              <MoreHorizontal size={21} />
+              <span>Thêm</span>
+            </button>
+          )}
+        </nav>
+        {mobileMenuOpen && (
+          <div className="workspace-more-backdrop" role="presentation" onClick={() => setMobileMenuOpen(false)}>
+            <section className="workspace-more-sheet" role="dialog" aria-modal="true" aria-label="Các chức năng khác" onClick={event => event.stopPropagation()}>
+              <header>
+                <div><b>HUMAMI</b><span>{staff.name || staff.username}</span></div>
+                <button type="button" aria-label="Đóng menu" onClick={() => setMobileMenuOpen(false)}><X size={20} /></button>
+              </header>
+              <div className="workspace-more-links">
+                {mobileExtraLinks.map(({ href, label, icon: Icon }) => (
+                  <Link className={isLinkActive(href) ? "active" : ""} href={href} key={href} prefetch onClick={() => setMobileMenuOpen(false)}>
+                    <Icon size={21} /><span>{label}</span>
+                  </Link>
+                ))}
+              </div>
+              <button className="workspace-mobile-logout" type="button" onClick={() => void signOut()}>
+                <LogOut size={20} /><span>Đăng xuất</span>
+              </button>
+            </section>
+          </div>
+        )}
         {staff.role !== "kitchen" && <PaymentRequestListener />}
       </main>
     </WorkspaceSessionContext.Provider>
