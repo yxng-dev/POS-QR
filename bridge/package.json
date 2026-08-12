@@ -1,6 +1,6 @@
 {
   "name": "humami-print-bridge",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Windows silent-print bridge for Humami POS",
   "author": "Humami",
   "private": true,
@@ -8,6 +8,8 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "preview:pdf": "electron scripts/pdf-preview.mjs --output=../output/pdf",
     "build:win": "electron-builder --win nsis",
     "pack:win": "electron-builder --win dir"
   },
@@ -23,7 +25,7 @@
     "appId": "com.humami.printbridge",
     "productName": "Humami Print Bridge",
     "asar": true,
-    "files": ["main.mjs", "package.json"],
+    "files": ["main.mjs", "lib/**/*", "package.json"],
     "directories": { "output": "dist" },
     "win": { "target": ["nsis"] },
     "nsis": {

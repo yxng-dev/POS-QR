@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { appendFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { config as loadEnv } from "dotenv";
+import { contentHeightMicrons, mergeInvoiceItemTranslations, staleBeforeIso, withTimeout, wrapPrintHtml } from "./lib/print-core.mjs";
+import { renderJobHtml } from "./lib/receipt-renderer.mjs";
 
 loadEnv();
 loadEnv({ path: join(app.getPath("userData"), ".env"), override: true });
@@ -21,9 +23,11 @@ const bridgeId = process.env.HUMAMI_BRIDGE_ID || "humami-bridge";
 const discoveryPort = Math.max(1, Number(process.env.DISCOVERY_PORT || 17831));
 const heartbeatMs = Math.max(5000, Number(process.env.HEARTBEAT_INTERVAL_MS || 15000));
 const recoveryMs = Math.max(10000, Number(process.env.RECOVERY_INTERVAL_MS || 30000));
+const processingLeaseMs = Math.max(60000, Number(process.env.PROCESSING_LEASE_MS || 300000));
+const printTimeoutMs = Math.min(processingLeaseMs - 5000, Math.max(10000, Number(process.env.PRINT_TIMEOUT_MS || 120000)));
 const reconnectDelays = [1000, 2000, 5000, 10000, 30000];
 const supabase = missingConfig.length ? null : createClient(supabaseUrl, supabaseKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
+  auth: { persistSession: false, autoRefreshToken: true },
   realtime: {
     heartbeatIntervalMs: heartbeatMs,
     reconnectAfterMs: tries => reconnectDelays[Math.min(tries, reconnectDelays.length - 1)],
@@ -36,6 +40,8 @@ let realtimeChannel;
 let connectionStatus = "starting";
 let processing = false;
 let shuttingDown = false;
+let activeJobId = null;
+let authenticationPromise = null;
 const queue = [];
 const queuedIds = new Set();
 const completedPrints = new Set();
@@ -54,7 +60,9 @@ async function rememberCompletedPrint(job) {
   const values = [...completedPrints].slice(-4000);
   completedPrints.clear();
   for (const value of values) completedPrints.add(value);
-  await writeFile(completedPrintsFile, JSON.stringify(values), "utf8");
+  const temporaryFile = `${completedPrintsFile}.${process.pid}.tmp`;
+  await writeFile(temporaryFile, JSON.stringify(values), "utf8");
+  await rename(temporaryFile, completedPrintsFile);
 }
 
 function wasAlreadyPrinted(job) {
@@ -84,62 +92,30 @@ async function log(level, message, details) {
   }
 }
 
-function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-  })[character]);
-}
-
-function money(cents) {
-  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(Number(cents || 0) / 100);
-}
-
 async function jobHtml(job) {
-  const payload = job.payload || {};
-  const items = Array.isArray(payload.items) ? payload.items : [];
   const templateKey = job.job_type === "kitchen" ? "print_template_kitchen" : job.job_type === "provisional" ? "print_template_provisional" : "receipt";
-  const { data: settings } = await supabase.from("app_settings").select("key,value").in("key", [templateKey, "receipt", "store_profile"]);
-  const receipt = settings?.find(row => row.key === templateKey)?.value || settings?.find(row => row.key === "receipt")?.value || {};
-  const store = settings?.find(row => row.key === "store_profile")?.value || {};
-  const defaultTemplate = `<div class="brand">{{store_name}}</div><div class="subtitle">{{store_subtitle}}</div><div class="meta">Bill #{{invoice_number}} · Bàn {{table}}</div><div class="items">{{items}}</div><div class="row"><span>Tạm tính</span><b>{{subtotal}}</b></div><div class="row"><span>Giảm giá</span><b>- {{discount}}</b></div><div class="row grand-total"><span>Tổng cộng</span><b>{{total}}</b></div><div class="footer">{{footer}}</div>`;
-  const defaultCss = `.brand{text-align:center;font-size:24px;font-weight:900;letter-spacing:3px}.subtitle{text-align:center;margin:3px 0 14px}.meta{padding:8px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px dashed #999}.grand-total{font-size:18px;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}`;
-  const itemRows = job.job_type === "kitchen"
-    ? `<div class="item kitchen-item"><span>${escapeHtml(payload.quantity)} × ${escapeHtml(payload.item_name)}</span></div>${payload.note ? `<div class="note">${escapeHtml(payload.note)}</div>` : ""}`
-    : items.map(item => `<div class="item"><span>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}</span><b>${money(item.line_total)}</b></div>`).join("");
-  const language = payload.locale || receipt.default_language || "vi";
-  const values = {
-    store_name: store.name || "HUMAMI", store_subtitle: store.subtitle || "SUSHI BAR",
-    invoice_number: payload.invoice_number || payload.order_number || "", table: payload.table || "",
-    subtotal: money(payload.subtotal), discount: money(payload.discount_amount), total: money(payload.total),
-    footer: language === "de" ? receipt.footer_de || "Vielen Dank!" : receipt.footer_vi || "Cảm ơn quý khách!",
-  };
-  if (Array.isArray(receipt.report_blocks)) {
-    const html = receipt.report_blocks.filter(block => block.visible !== false).map(block => {
-      const label = language === "de" ? block.label_de : block.label_vi;
-      const type = block.type || block.id;
-      if (type === "logo") return /^data:image\/(png|jpeg|webp);base64,/i.test(receipt.logo_data_url || "") ? `<img class="receipt-logo" src="${receipt.logo_data_url}" />` : "";
-      if (type === "brand") return `<div class="brand">${escapeHtml(values.store_name)}</div>`;
-      if (type === "subtitle") return `<div class="subtitle">${escapeHtml(values.store_subtitle)}</div>`;
-      if (type === "address") return `<div class="address">${escapeHtml(store.address || "")}</div>`;
-      if (type === "meta") return `<div class="meta">${job.job_type === "kitchen" ? escapeHtml(payload.station || job.station) : "Bill"} #${escapeHtml(values.invoice_number)} · ${language === "de" ? "Tisch" : "Bàn"} ${escapeHtml(values.table)}</div>`;
-      if (type === "items") return itemRows;
-      if (type === "custom_text") return `<div class="custom-text">${escapeHtml(language === "de" ? block.content_de : block.content_vi)}</div>`;
-      if (type === "footer") return `<div class="footer">${escapeHtml(values.footer)}</div>`;
-      if (type === "subtotal") return `<div class="row"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.subtotal)}</b></div>`;
-      if (type === "discount") return `<div class="row"><span>${escapeHtml(label)}</span><b>- ${escapeHtml(values.discount)}</b></div>`;
-      if (type === "total") return `<div class="row grand-total"><span>${escapeHtml(label)}</span><b>${escapeHtml(values.total)}</b></div>`;
-      return "";
-    }).join("");
-    const padding = receipt.density === "compact" ? 4 : 8;
-    const css = `.receipt-logo{display:block;max-width:70%;max-height:80px;object-fit:contain;margin:0 auto 8px}.brand{text-align:center;font-size:2em;font-weight:900;letter-spacing:3px}.subtitle,.address,.custom-text{text-align:center;margin:3px 0 10px}.meta{padding:${padding}px 0;border-block:1px dashed #000}.item,.row{display:flex;justify-content:space-between;gap:8px;padding:${padding}px 0;border-bottom:1px dashed #999}.grand-total{font-size:1.5em;border-top:2px solid #000;margin-top:5px}.footer{text-align:center;margin-top:16px}#print-content{font-size:${Number(receipt.font_size) || 12}px}`;
-    return { html, css, paper_width_mm: Number(receipt.paper_width_mm) || undefined };
-  }
-  const html = String(receipt.template_html || defaultTemplate).replace(/{{items}}/g, itemRows).replace(/{{(\w+)}}/g, (_, key) => escapeHtml(values[key] ?? ""));
-  return { html, css: String(receipt.template_css || defaultCss), paper_width_mm: Number(receipt.paper_width_mm) || undefined };
+  const { data: settings, error } = await supabase.from("app_settings").select("key,value").in("key", [templateKey, "receipt", "store_profile"]);
+  if (error) throw error;
+  return renderJobHtml(await enrichLocalizedJob(job), settings || []);
 }
 
-function wrapPrintHtml(html, paperWidth, customCss = "") {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>@page{size:${paperWidth}mm auto;margin:0}*{box-sizing:border-box}html,body{width:${paperWidth}mm;margin:0;padding:0;background:#fff;color:#000}body{font:12px Arial,sans-serif}#print-content{width:${paperWidth}mm;padding:4mm}h1{text-align:center;letter-spacing:2px}.row{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed}.total{font-size:18px;font-weight:800;border-top:2px solid;margin-top:8px;padding-top:8px}.center{text-align:center}.meta{border-block:2px solid;padding:7px 0}.item{font-size:22px;font-weight:700;margin:16px 0}.note{border:2px solid;padding:8px;font-weight:700}${customCss}</style></head><body><div id="print-content">${html}</div></body></html>`;
+async function enrichLocalizedJob(job) {
+  const payload = job.payload || {};
+  if ((job.job_type === "receipt" || job.job_type === "reprint") && job.invoice_id && Array.isArray(payload.items) && payload.items.some(item => !item.name_de)) {
+    const { data, error } = await supabase.from("invoice_items").select("item_name,item_name_de").eq("invoice_id", job.invoice_id).order("id");
+    if (error) await log("error", "invoice translation lookup failed", { id: job.id, error: error.message });
+    else return { ...job, payload: { ...payload, items: mergeInvoiceItemTranslations(payload.items, data || []) } };
+  }
+  if (job.job_type === "kitchen" && job.order_id && !payload.item_name_de) {
+    const { data, error } = await supabase.from("order_items").select("custom_name,custom_name_de,menu_item:menu_items(name,name_de)").eq("order_id", job.order_id).limit(100);
+    if (error) await log("error", "kitchen translation lookup failed", { id: job.id, error: error.message });
+    else {
+      const match = data?.find(row => (row.custom_name || row.menu_item?.name) === payload.item_name);
+      const translatedName = match?.custom_name_de || match?.menu_item?.name_de;
+      if (translatedName) return { ...job, payload: { ...payload, item_name_de: translatedName } };
+    }
+  }
+  return job;
 }
 
 async function resolvePrinter(job) {
@@ -169,25 +145,26 @@ async function silentPrint(job) {
   const body = rendered.html.replace(/^.*?<body>/s, "").replace(/<\/body>.*$/s, "");
   const printWindow = new BrowserWindow({ show: false, webPreferences: { sandbox: true } });
   try {
-    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(wrapPrintHtml(body, paperWidth, rendered.css))}`);
+    await withTimeout(printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(wrapPrintHtml(body, paperWidth, rendered.css))}`), printTimeoutMs, "Loading print document");
+    const contentHeightPixels = await withTimeout(printWindow.webContents.executeJavaScript("document.getElementById('print-content').getBoundingClientRect().height"), printTimeoutMs, "Measuring print document");
+    const pageHeightMicrons = contentHeightMicrons(contentHeightPixels);
     if (/microsoft print to pdf/i.test(printer.device_name)) {
       const outputDir = join(app.getPath("downloads"), "Humami Print Tests");
       const outputPath = join(outputDir, `${job.job_type || "print"}-${job.id}.pdf`);
       await mkdir(outputDir, { recursive: true });
-      const contentHeightPixels = await printWindow.webContents.executeJavaScript("document.getElementById('print-content').getBoundingClientRect().height");
       const pageWidthInches = paperWidth / 25.4;
-      const pageHeightInches = Math.max(2, Number(contentHeightPixels || 192) / 96);
-      const pdf = await printWindow.webContents.printToPDF({ printBackground: true, pageSize: { width: pageWidthInches, height: pageHeightInches }, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+      const pageHeightInches = pageHeightMicrons / 25400;
+      const pdf = await withTimeout(printWindow.webContents.printToPDF({ printBackground: true, pageSize: { width: pageWidthInches, height: pageHeightInches }, margins: { top: 0, bottom: 0, left: 0, right: 0 } }), printTimeoutMs, "Creating print PDF");
       await writeFile(outputPath, pdf);
       return { device_name: printer.device_name, paper_width_mm: paperWidth, output_path: outputPath };
     }
-    await new Promise((resolve, reject) => printWindow.webContents.print({
+    await withTimeout(new Promise((resolve, reject) => printWindow.webContents.print({
       silent: true,
       printBackground: true,
       deviceName: printer.device_name,
-      pageSize: { width: paperWidth * 1000, height: 297000 },
+      pageSize: { width: paperWidth * 1000, height: pageHeightMicrons },
       margins: { marginType: "none" },
-    }, (success, reason) => success ? resolve() : reject(new Error(reason || "Print failed"))));
+    }, (success, reason) => success ? resolve() : reject(new Error(reason || "Print failed")))), printTimeoutMs, "Sending document to printer");
   } finally {
     printWindow.destroy();
   }
@@ -200,7 +177,23 @@ async function authenticate() {
   const email = normalized.includes("@") ? normalized : `${normalized}@staff.humami.de`;
   const { error } = await supabase.auth.signInWithPassword({ email, password: process.env.BRIDGE_PASSWORD });
   if (error) throw new Error(`Bridge login failed: ${error.message}`);
+  await supabase.auth.startAutoRefresh();
   await log("info", "bridge account authenticated", { username: normalized });
+}
+
+async function ensureAuthenticated() {
+  if (!supabase || !usesStaffLogin) return;
+  if (authenticationPromise) return authenticationPromise;
+  authenticationPromise = (async () => {
+    const { data, error } = await supabase.auth.getSession();
+    if (!error && data.session) return;
+    await authenticate();
+  })();
+  try {
+    await authenticationPromise;
+  } finally {
+    authenticationPromise = null;
+  }
 }
 
 function enqueue(job) {
@@ -228,6 +221,7 @@ async function processQueue() {
       if (claimError) throw claimError;
       claimed = data;
       if (!claimed) continue;
+      activeJobId = claimed.id;
       if (wasAlreadyPrinted(claimed)) {
         await reportResult(claimed.id, "done", null);
         await log("info", "duplicate print suppressed", { id: claimed.id, idempotency_key: claimed.idempotency_key });
@@ -236,13 +230,15 @@ async function processQueue() {
       await log("info", "printing job", { id: claimed.id, type: claimed.job_type, station: claimed.station });
       const printed = await silentPrint(claimed);
       printCompleted = true;
-      await rememberCompletedPrint(claimed);
+      await rememberCompletedPrint(claimed).catch(cacheError => log("error", "completed print cache write failed", { id: claimed.id, error: errorText(cacheError) }));
       await reportResult(claimed.id, "done", null);
       await log("info", "job done", { id: claimed.id, ...printed });
     } catch (error) {
       const message = errorText(error);
       if (!printCompleted && claimed) await reportFailure(claimed, message).catch(reportError => log("error", "failed result callback", { id: claimed.id, error: errorText(reportError) }));
       await log("error", printCompleted ? "done result callback failed" : "job failed", { id: job.id, error: message });
+    } finally {
+      if (activeJobId === claimed?.id) activeJobId = null;
     }
     updateTray();
   }
@@ -276,9 +272,35 @@ async function reportResult(jobId, status, errorMessage) {
 
 async function recoverQueuedJobs() {
   if (!supabase) return;
+  try {
+    await ensureAuthenticated();
+  } catch (error) {
+    connectionStatus = "authentication_error";
+    updateTray();
+    return log("error", "queue recovery authentication failed", { error: errorText(error) });
+  }
+  await recoverStaleProcessingJobs();
   const { data, error } = await supabase.from("print_jobs").select("*").eq("status", "queued").or(`next_retry_at.is.null,next_retry_at.lte.${new Date().toISOString()}`).order("created_at").limit(100);
   if (error) return log("error", "queue recovery failed", { error: error.message });
   for (const job of data || []) enqueue(job);
+}
+
+async function recoverStaleProcessingJobs() {
+  let query = supabase.from("print_jobs").select("*").eq("status", "processing").lt("started_at", staleBeforeIso(processingLeaseMs)).order("started_at").limit(100);
+  if (activeJobId) query = query.neq("id", activeJobId);
+  const { data, error } = await query;
+  if (error) return log("error", "stale processing scan failed", { error: error.message });
+  for (const job of data || []) {
+    const exhausted = Number(job.attempts || 0) >= Number(job.max_attempts || 5);
+    const patch = exhausted
+      ? { status: "failed", error_message: "Bridge lease expired after maximum attempts", finished_at: new Date().toISOString(), dead_lettered_at: new Date().toISOString(), last_attempt_at: new Date().toISOString() }
+      : { status: "queued", error_message: "Recovered after bridge lease expired", bridge_id: null, started_at: null, finished_at: null, next_retry_at: null, last_attempt_at: new Date().toISOString() };
+    let update = supabase.from("print_jobs").update(patch).eq("id", job.id).eq("status", "processing");
+    if (job.started_at) update = update.eq("started_at", job.started_at);
+    const { error: updateError } = await update;
+    if (updateError) await log("error", "stale processing recovery failed", { id: job.id, error: updateError.message });
+    else await log(exhausted ? "error" : "info", exhausted ? "stale job moved to dead letter" : "stale processing job recovered", { id: job.id, attempts: job.attempts });
+  }
 }
 
 function connectRealtime() {

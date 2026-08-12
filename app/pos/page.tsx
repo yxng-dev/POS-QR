@@ -436,6 +436,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
             table: selectedTable?.number,
             submitted_at: new Date().toISOString(),
             item_name: item.custom_name ?? item.menu_item?.name,
+            item_name_de: item.custom_name_de ?? item.menu_item?.name_de ?? item.custom_name ?? item.menu_item?.name,
             quantity: item.quantity,
             note: item.note,
             station,
@@ -875,7 +876,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
             <span>{tr("Chọn các món chuyển sang bàn khác", "Gerichte zum Verschieben auswählen")}</span>
             <div>{selectedOrder?.order_items.filter(line => line.custom_item_type !== "BUFFET").map(line => {
               const selectedQuantity = tableSplitQuantities[line.id] ?? 0;
-              const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
+              const name = locale === "de" && line.custom_name_de ? line.custom_name_de : line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
               return <div className={selectedQuantity > 0 ? "selected" : ""} key={line.id}>
                 <i>{selectedQuantity > 0 && <Check size={14} />}</i><b>{name}</b><small>{line.quantity} × {money(line.unit_price)}</small>
                 <span className="pos-qty">
@@ -904,7 +905,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           </div>
           <div className="pos-checkout-items">
             {(selectedOrder?.order_items ?? []).map(line => {
-              const name = line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
+              const name = locale === "de" && line.custom_name_de ? line.custom_name_de : line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
               const selectedQuantity = paymentMode === "full" ? line.quantity : splitQuantities[line.id] ?? 0;
               return <article className={selectedQuantity ? "selected" : ""} key={line.id}>
                 <div><b>{name}</b><small>{money(line.unit_price)} · {tr("có", "vorhanden")} {line.quantity}</small></div>
@@ -936,7 +937,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
             {paymentMethod === "cash" && cashGivenCents >= payableTotal && <span>{tr("Tiền thừa", "Rückgeld")}<b>{money(cashGivenCents - payableTotal)}</b></span>}
           </div>
           {message && <p className="pos-error">{message}</p>}
-          <button className="pos-confirm-payment" disabled={!checkoutQuantity || savingId === "checkout" || (paymentMethod === "cash" && cashGivenCents < payableTotal)} onClick={checkout}>{savingId === "checkout" ? "…" : tr(`Thanh toán ${checkoutQuantity} món`, `${checkoutQuantity} Artikel bezahlen`)}<strong>{money(payableTotal)}</strong></button>
+          <button className="pos-confirm-payment" disabled={!checkoutQuantity || savingId === "checkout" || (paymentMethod === "cash" && cashGivenCents < payableTotal)} onClick={checkout}>{savingId === "checkout" ? "…" : tr(`Thanh toán ${checkoutQuantity} mục`, `${checkoutQuantity} Positionen bezahlen`)}<strong>{money(payableTotal)}</strong></button>
         </section>
       </div>}
     </main>
