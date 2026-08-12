@@ -149,6 +149,10 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const total = cart.reduce((sum, line) => sum + itemPrice(line.item) * line.quantity, 0);
   const buffetCoverTotal = buffetGuests.reduce((sum, guest) => sum + guest.quantity * guest.unit_price, 0);
   const countedQuantity = cart.reduce((sum, line) => sum + (line.item.item_type === "DRINK" ? 0 : line.quantity), 0);
+  const drinkQuantity = quantity - countedQuantity;
+  const cartQuantityLabel = locale === "vi"
+    ? `${countedQuantity} món ăn${drinkQuantity ? ` + ${drinkQuantity} đồ uống` : ""}`
+    : `${countedQuantity} Speisen${drinkQuantity ? ` + ${drinkQuantity} Getränke` : ""}`;
   const cooldownSeconds = nextRoundAt ? Math.max(0, Math.ceil((nextRoundAt - now) / 1000)) : 0;
   const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
   const canOrder = tableToken.startsWith("demo") || (guestStateReady && guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0);
@@ -157,7 +161,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
 
   function add(item: MenuItem) {
     if (!canOrder) { setToast(cooldownSeconds ? `Vòng tiếp theo sau ${clock(cooldownSeconds)}` : "Hiện chưa thể gọi món"); return; }
-    if (item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(`Đã đủ ${roundLimit} món trong vòng này`); return; }
+    if (item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(locale === "vi" ? `Đã đủ ${roundLimit} món ăn. Đồ uống không tính vào giới hạn vòng.` : `${roundLimit} Speisen erreicht. Getränke zählen nicht zum Rundenlimit.`); return; }
     setCart((current) => {
       const found = current.find((line) => line.item.id === item.id);
       return found
@@ -170,7 +174,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
 
   function update(id: string, delta: number) {
     const line = cart.find(entry => entry.item.id === id);
-    if (delta > 0 && line?.item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(`Đã đủ ${roundLimit} món trong vòng này`); return; }
+    if (delta > 0 && line?.item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(locale === "vi" ? `Đã đủ ${roundLimit} món ăn. Đồ uống không tính vào giới hạn vòng.` : `${roundLimit} Speisen erreicht. Getränke zählen nicht zum Rundenlimit.`); return; }
     setCart((current) => current
       .map((line) => line.item.id === id ? { ...line, quantity: line.quantity + delta } : line)
       .filter((line) => line.quantity > 0));
@@ -251,7 +255,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           </button>
         </div>
       </nav>
-      {guestCount > 0 && <><div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món vòng này" : "Artikel dieser Runde"}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>{isBuffet && <div className="guest-buffet-summary"><b>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName}</b><span>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}</span><strong>{locale === "vi" ? "Tổng buffet" : "Buffet gesamt"}: {money(buffetCoverTotal)}</strong></div>}</>}
+      {guestCount > 0 && <><div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món ăn vòng này" : "Speisen dieser Runde"}{drinkQuantity > 0 && <small>{locale === "vi" ? ` + ${drinkQuantity} đồ uống` : ` + ${drinkQuantity} Getränke`}</small>}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>{isBuffet && <div className="guest-buffet-summary"><b>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName}</b><span>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}</span><strong>{locale === "vi" ? "Tổng buffet" : "Buffet gesamt"}: {money(buffetCoverTotal)}</strong></div>}</>}
       <section className="page-wrap order-page-wrap">
         <header className="order-hero">
           <div className="order-hero-copy">
@@ -310,7 +314,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           {!visible.length && <div className="guest-menu-empty"><Utensils size={26} /><b>{locale === "vi" ? "Không tìm thấy món phù hợp" : "Keine passenden Gerichte gefunden"}</b><span>{locale === "vi" ? "Thử từ khóa khác, đổi danh mục hoặc chọn thực đơn khác." : "Versuchen Sie einen anderen Suchbegriff, eine Kategorie oder ein anderes Menü."}</span></div>}
         </div>
       </section>
-      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span className="cart-bar-summary"><ShoppingBag size={20} /><span><b>{quantity} {locale === "vi" ? "món đã chọn" : "Artikel gewählt"}</b><small>{locale === "vi" ? "Chạm để kiểm tra giỏ" : "Warenkorb prüfen"}</small></span></span><strong>{isBuffet && total === 0 ? (locale === "vi" ? "Đã bao gồm" : "Inklusive") : money(total)}</strong><span className="cart-bar-action">{locale === "vi" ? "Xem giỏ" : "Warenkorb"}<ArrowRight size={17} /></span></button>}
+      {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span className="cart-bar-summary"><ShoppingBag size={20} /><span><b>{cartQuantityLabel}</b><small>{locale === "vi" ? `${quantity} mục trong giỏ · Đồ uống không tính giới hạn vòng` : `${quantity} Positionen · Getränke zählen nicht zum Rundenlimit`}</small></span></span><strong>{isBuffet && total === 0 ? (locale === "vi" ? "Đã bao gồm" : "Inklusive") : money(total)}</strong><span className="cart-bar-action">{locale === "vi" ? "Xem giỏ" : "Warenkorb"}<ArrowRight size={17} /></span></button>}
       {drawer && (
         <div className="cart-panel" onClick={() => setDrawer(false)}>
           <aside className="cart-drawer" onClick={(event) => event.stopPropagation()}>
@@ -324,7 +328,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
                 <div className="qty-control"><button onClick={() => update(line.item.id, -1)}><Minus size={13} /></button><strong>{line.quantity}</strong><button onClick={() => update(line.item.id, 1)}><Plus size={13} /></button></div>
               </div>
             ))}
-            {cart.length > 0 && <><div className="checkout-summary"><span>{isBuffet ? (locale === "vi" ? "Phụ thu món" : "Artikelzuschläge") : (locale === "vi" ? "Tạm tính" : "Zwischensumme")}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting || !canOrder || countedQuantity > roundLimit} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : cooldownSeconds ? `${locale === "vi" ? "Chờ vòng mới" : "Warten"} ${clock(cooldownSeconds)}` : (locale === "vi" ? "Gửi đơn" : "Bestellung senden")}</button></>}
+            {cart.length > 0 && <><div className="cart-round-breakdown"><b>{cartQuantityLabel}</b><span>{locale === "vi" ? `Giới hạn vòng chỉ áp dụng cho món ăn: ${countedQuantity}/${roundLimit}` : `Das Rundenlimit gilt nur für Speisen: ${countedQuantity}/${roundLimit}`}</span></div><div className="checkout-summary"><span>{isBuffet ? (locale === "vi" ? "Phụ thu món" : "Artikelzuschläge") : (locale === "vi" ? "Tạm tính" : "Zwischensumme")}</span><strong>{money(total)}</strong></div><button className="primary-btn full" disabled={submitting || !canOrder || countedQuantity > roundLimit} onClick={submitOrder}><Check size={17} />{submitting ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : cooldownSeconds ? `${locale === "vi" ? "Chờ vòng mới" : "Warten"} ${clock(cooldownSeconds)}` : (locale === "vi" ? "Gửi đơn" : "Bestellung senden")}</button></>}
           </aside>
         </div>
       )}
