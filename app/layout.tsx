@@ -14,6 +14,9 @@ export const metadata: Metadata = {
     locale: "vi_VN",
   },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/humami-app-icon.svg", apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "HUMAMI POS", statusBarStyle: "black-translucent" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

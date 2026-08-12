@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
+import { PaymentRequestListener } from "@/components/payment-request-listener";
 
 type WorkspaceSession = {
   staff: StaffProfile;
@@ -71,6 +72,7 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
         <section className={isAdminPage ? "workspace-body pos-module-content" : "workspace-body"}>
           {children}
         </section>
+        {staff.role !== "kitchen" && <PaymentRequestListener />}
       </main>
     </WorkspaceSessionContext.Provider>
   );
