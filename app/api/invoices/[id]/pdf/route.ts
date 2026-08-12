@@ -6,8 +6,9 @@ import PDFDocument from "pdfkit";
 
 export const runtime = "nodejs";
 
+type Language = "vi" | "de";
 type InvoiceItem = {
-  item_name: string; quantity: number; unit_price: number; original_unit_price: number | null;
+  item_name: string; item_name_de: string | null; quantity: number; unit_price: number; original_unit_price: number | null;
   item_discount_percent: number; item_discount_amount: number; note: string | null; line_total: number;
 };
 type Invoice = {
@@ -18,8 +19,45 @@ type Invoice = {
   invoice_items: InvoiceItem[];
 };
 
+const COPY = {
+  vi: {
+    title: "HÓA ĐƠN THANH TOÁN", invoice: "Số hóa đơn", table: "Bàn", time: "Thời gian", cashier: "Thu ngân",
+    item: "Món", amount: "Thành tiền", subtotal: "Tạm tính", discount: "Giảm giá", total: "TỔNG CỘNG",
+    payment: "Thanh toán", cash: "Tiền mặt", card: "Thẻ", given: "Tiền khách đưa", change: "Tiền thừa", continued: "tiếp theo",
+  },
+  de: {
+    title: "RECHNUNG", invoice: "Rechnungsnr.", table: "Tisch", time: "Zeit", cashier: "Kasse",
+    item: "Artikel", amount: "Betrag", subtotal: "Zwischensumme", discount: "Rabatt", total: "GESAMT",
+    payment: "Zahlung", cash: "Bar", card: "Karte", given: "Gegeben", change: "Rückgeld", continued: "Fortsetzung",
+  },
+};
+
 function money(value: number) {
-  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(Number(value || 0) / 100);
+}
+
+function paymentLabel(method: string, language: Language) {
+  const normalized = String(method || "").toLowerCase();
+  if (normalized === "cash") return COPY[language].cash;
+  if (["card", "credit_card", "debit_card"].includes(normalized)) return COPY[language].card;
+  return String(method || "").toUpperCase();
+}
+
+function logoBuffer(value: unknown) {
+  const match = String(value || "").match(/^data:image\/(png|jpeg);base64,([a-z0-9+/=]+)$/i);
+  return match ? Buffer.from(match[2], "base64") : null;
+}
+
+function localizedDate(value: string, language: Language, timeZone?: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try {
+    return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", {
+      dateStyle: "short", timeStyle: "short", ...(timeZone ? { timeZone } : {}),
+    }).format(date);
+  } catch {
+    return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
+  }
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -47,10 +85,18 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const settingMap = Object.fromEntries((settings ?? []).map(row => [row.key, row.value as Record<string, unknown>]));
   const store = settingMap.store_profile ?? {};
   const receipt = settingMap.receipt ?? {};
+  const language: Language = receipt.default_language === "de" ? "de" : "vi";
+  const copy = COPY[language];
+  const paperWidthMm = Number(receipt.paper_width_mm) === 58 ? 58 : 80;
+  const pageWidth = paperWidthMm * 72 / 25.4;
+  const pageHeight = 650;
+  const margin = paperWidthMm === 58 ? 14 : 18;
+  const right = pageWidth - margin;
+  const contentWidth = pageWidth - margin * 2;
 
   const regularFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/manrope/files/manrope-vietnamese-400-normal.woff"));
   const boldFont = await readFile(path.join(process.cwd(), "node_modules/@fontsource/manrope/files/manrope-vietnamese-700-normal.woff"));
-  const doc = new PDFDocument({ size: [226.77, 650], margins: { top: 24, bottom: 24, left: 18, right: 18 } });
+  const doc = new PDFDocument({ size: [pageWidth, pageHeight], margins: { top: 24, bottom: 24, left: margin, right: margin }, bufferPages: true, info: { Title: `${copy.title} #${invoice.invoice_number}`, Author: String(store.name || "Humami") } });
   doc.registerFont("Humami", regularFont);
   doc.registerFont("HumamiBold", boldFont);
   const chunks: Buffer[] = [];
@@ -60,45 +106,121 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     doc.on("error", reject);
   });
 
-  doc.font("HumamiBold").fontSize(18).text(String(store.name || "HUMAMI").toUpperCase(), { align: "center" });
-  doc.font("Humami").fontSize(8).text(String(store.subtitle || "Sushi Bar"), { align: "center" });
-  if (store.address) doc.text(String(store.address), { align: "center" });
-  if (store.phone) doc.text(String(store.phone), { align: "center" });
-  doc.moveDown().font("HumamiBold").fontSize(11).text(`HÓA ĐƠN · RECHNUNG #${invoice.invoice_number}`, { align: "center" });
-  doc.moveDown(.4).font("Humami").fontSize(8);
-  doc.text(`Bàn · Tisch: ${invoice.table?.label || invoice.table?.number || "—"}`);
-  doc.text(`Thời gian · Zeit: ${new Date(invoice.paid_at).toLocaleString("de-DE")}`);
-  doc.text(`Thu ngân · Kasse: ${invoice.creator?.name || "—"}`);
-  doc.moveDown().moveTo(18, doc.y).lineTo(209, doc.y).dash(2, { space: 2 }).stroke("#999").undash().moveDown(.5);
-  for (const item of invoice.invoice_items) {
-    const y = doc.y;
-    doc.font("HumamiBold").fontSize(8).text(`${item.quantity} × ${item.item_name}`, 18, y, { width: 135 });
-    doc.font("Humami").text(money(item.line_total), 153, y, { width: 56, align: "right" });
-    if (item.item_discount_percent > 0) {
-      doc.fontSize(7).fillColor("#666").text(
-        `${money(item.original_unit_price ?? item.unit_price)} · Rabatt −${item.item_discount_percent}%`,
-        30, doc.y, { width: 120 },
-      ).fillColor("#000");
-    }
-    if (item.note) doc.fontSize(7).fillColor("#666").text(item.note, 30, doc.y, { width: 120 }).fillColor("#000");
-    doc.moveDown(.4);
-  }
-  doc.moveTo(18, doc.y).lineTo(209, doc.y).dash(2, { space: 2 }).stroke("#999").undash().moveDown(.5);
-  const row = (label: string, value: string, bold = false) => {
-    const y = doc.y;
-    doc.font(bold ? "HumamiBold" : "Humami").fontSize(bold ? 11 : 8).text(label, 18, y, { width: 120 });
-    doc.text(value, 138, y, { width: 71, align: "right" }).moveDown(bold ? .7 : .4);
+  const rule = (width = 1, dashed = false) => {
+    doc.save().lineWidth(width).strokeColor("#111111");
+    if (dashed) doc.dash(2, { space: 2 });
+    doc.moveTo(margin, doc.y).lineTo(right, doc.y).stroke().restore();
   };
-  row("Tạm tính · Zwischensumme", money(invoice.subtotal));
-  if (invoice.discount_amount) row("Giảm giá · Rabatt", `− ${money(invoice.discount_amount)}`);
-  row("TỔNG · GESAMT", money(invoice.total), true);
-  row("Thanh toán · Zahlung", invoice.payment_method.toUpperCase());
-  if (invoice.payment_method === "cash") {
-    row("Tiền khách đưa · Gegeben", money(invoice.cash_given));
-    row("Tiền thừa · Rückgeld", money(invoice.change_due));
+  const itemHeader = () => {
+    doc.moveDown(.45).font("HumamiBold").fontSize(6.7).fillColor("#222222");
+    const y = doc.y;
+    doc.text(copy.item.toUpperCase(), margin, y, { width: contentWidth - 58, characterSpacing: .45 });
+    doc.text(copy.amount.toUpperCase(), right - 58, y, { width: 58, align: "right", characterSpacing: .45 });
+    doc.y = y + 11;
+    rule(1);
+    doc.moveDown(.15).fillColor("#000000");
+  };
+  const continuationHeader = () => {
+    doc.font("HumamiBold").fontSize(9).text(`${copy.title} #${invoice.invoice_number}`, { align: "center" });
+    doc.font("Humami").fontSize(6.5).text(copy.continued, { align: "center" });
+    doc.moveDown(.4);
+    rule(1.5);
+    itemHeader();
+  };
+  const ensureSpace = (needed: number, showItemHeader = false) => {
+    if (doc.y + needed <= doc.page.height - 28) return;
+    doc.addPage();
+    if (showItemHeader) continuationHeader();
+  };
+
+  const logo = logoBuffer(receipt.logo_data_url);
+  if (logo) {
+    try {
+      doc.image(logo, margin, doc.y, { fit: [contentWidth, 45], align: "center", valign: "center" });
+      doc.y += 52;
+    } catch {
+      // Unsupported or invalid logo data should not prevent invoice download.
+    }
   }
-  doc.moveDown().font("Humami").fontSize(8).text(String(receipt.footer_vi || "Cảm ơn quý khách!"), { align: "center" });
-  doc.text(String(receipt.footer_de || "Vielen Dank!"), { align: "center" });
+  const storeName = String(store.name || "HUMAMI").toUpperCase();
+  doc.font("HumamiBold").fontSize(18);
+  const naturalBrandWidth = doc.widthOfString(storeName, { characterSpacing: .8 });
+  const brandFontSize = Math.max(10, Math.min(18, 18 * contentWidth / Math.max(contentWidth, naturalBrandWidth)));
+  const brandSpacing = brandFontSize < 15 ? .25 : .8;
+  doc.fontSize(brandFontSize).fillColor("#000000").text(storeName, { align: "center", characterSpacing: brandSpacing, lineBreak: false });
+  if (store.subtitle) doc.moveDown(.15).font("HumamiBold").fontSize(7).text(String(store.subtitle).toUpperCase(), { align: "center", characterSpacing: .8 });
+  const contact = [store.address, store.phone].filter(Boolean).map(String).join("\n");
+  if (contact) doc.moveDown(.35).font("Humami").fontSize(7).lineGap(1).text(contact, { align: "center" });
+
+  doc.moveDown(.75);
+  rule(1.5);
+  doc.moveDown(.55).font("HumamiBold").fontSize(10.5).text(copy.title, { align: "center", characterSpacing: .7 });
+  doc.moveDown(.6);
+  const metaY = doc.y;
+  const metaWidth = (contentWidth - 10) / 2;
+  const metaCell = (x: number, label: string, value: string, width: number, align: "left" | "right" = "left") => {
+    doc.font("HumamiBold").fontSize(6.2).fillColor("#555555").text(label.toUpperCase(), x, metaY, { width, align, characterSpacing: .3 });
+    doc.font("HumamiBold").fontSize(8.5).fillColor("#000000").text(value, x, metaY + 9, { width, align });
+  };
+  metaCell(margin, copy.invoice, `#${invoice.invoice_number}`, metaWidth);
+  metaCell(margin + metaWidth + 10, copy.table, invoice.table?.label || invoice.table?.number || "—", metaWidth, "right");
+  doc.y = metaY + 25;
+  doc.font("Humami").fontSize(7).fillColor("#333333");
+  doc.text(`${copy.time}: ${localizedDate(invoice.paid_at, language, typeof store.timezone === "string" ? store.timezone : undefined)}`);
+  doc.text(`${copy.cashier}: ${invoice.creator?.name || "—"}`);
+  doc.moveDown(.65);
+  rule(1);
+  itemHeader();
+
+  for (const item of invoice.invoice_items) {
+    const itemName = language === "de" ? item.item_name_de || item.item_name : item.item_name;
+    const detailLines = [
+      item.item_discount_percent > 0 ? `${money(item.original_unit_price ?? item.unit_price)} · -${item.item_discount_percent}%` : "",
+      item.note || "",
+    ].filter(Boolean);
+    doc.font("HumamiBold").fontSize(8.2);
+    const nameWidth = contentWidth - 66;
+    const nameHeight = doc.heightOfString(`${item.quantity}×  ${itemName}`, { width: nameWidth, lineGap: 1 });
+    const detailHeight = detailLines.length * 9;
+    const rowHeight = Math.max(14, nameHeight + detailHeight + 8);
+    ensureSpace(rowHeight + 8, true);
+    const y = doc.y + 5;
+    doc.font("HumamiBold").fontSize(8.2).fillColor("#000000").text(`${item.quantity}×  ${itemName}`, margin, y, { width: nameWidth, lineGap: 1 });
+    doc.font("HumamiBold").fontSize(8.2).text(money(item.line_total), right - 58, y, { width: 58, align: "right" });
+    let detailY = y + nameHeight + 1;
+    for (const detail of detailLines) {
+      doc.font("Humami").fontSize(6.6).fillColor("#555555").text(detail, margin + 18, detailY, { width: nameWidth - 18 });
+      detailY += 9;
+    }
+    doc.y = y + rowHeight - 2;
+    doc.save().strokeColor("#777777").dash(1, { space: 2 }).moveTo(margin, doc.y).lineTo(right, doc.y).stroke().restore();
+  }
+
+  ensureSpace(invoice.payment_method === "cash" ? 150 : 118);
+  doc.moveDown(.55);
+  const summaryRow = (label: string, value: string, bold = false) => {
+    const y = doc.y;
+    doc.font(bold ? "HumamiBold" : "Humami").fontSize(bold ? 11 : 8).fillColor("#000000").text(label, margin, y, { width: contentWidth - 74 });
+    doc.font(bold ? "HumamiBold" : "Humami").text(value, right - 74, y, { width: 74, align: "right" });
+    doc.y = y + (bold ? 21 : 15);
+  };
+  summaryRow(copy.subtotal, money(invoice.subtotal));
+  if (invoice.discount_amount) summaryRow(copy.discount, `- ${money(invoice.discount_amount)}`);
+  rule(1.5);
+  doc.moveDown(.45);
+  summaryRow(copy.total, money(invoice.total), true);
+  rule(1.5);
+  doc.moveDown(.45);
+  summaryRow(copy.payment, paymentLabel(invoice.payment_method, language));
+  if (invoice.payment_method === "cash") {
+    summaryRow(copy.given, money(invoice.cash_given));
+    summaryRow(copy.change, money(invoice.change_due));
+  }
+
+  ensureSpace(58);
+  doc.moveDown(.35);
+  doc.save().strokeColor("#777777").dash(2, { space: 2 }).moveTo(margin, doc.y).lineTo(right, doc.y).stroke().restore();
+  doc.moveDown(.7).font("HumamiBold").fontSize(8).lineGap(2).fillColor("#000000").text(String(language === "de" ? receipt.footer_de || "Vielen Dank!" : receipt.footer_vi || "Cảm ơn quý khách!"), { align: "center" });
   doc.end();
 
   const pdf = await completed;

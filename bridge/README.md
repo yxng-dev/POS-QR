@@ -35,4 +35,8 @@ Với bản đã cài, tạo file `%APPDATA%/humami-print-bridge/.env` theo mẫ
 
 Khi chọn `Microsoft Print to PDF`, bridge tự lưu file vào `%USERPROFILE%/Downloads/Humami Print Tests` để test silent print mà không mở hộp thoại Save As.
 
+Chạy `npm run preview:pdf` để xuất bốn PDF mẫu (bếp, tạm tính, hóa đơn và in lại) vào `output/pdf` mà không tạo job giả trong database. Có thể thêm `-- --offline` để dùng dữ liệu mẫu cục bộ khi máy chưa được cấu hình Supabase.
+
+Bridge tự làm mới phiên đăng nhập, retry job lỗi và thu hồi job `processing` quá hạn. Có thể điều chỉnh thời gian lease bằng `PROCESSING_LEASE_MS` và timeout một lần in bằng `PRINT_TIMEOUT_MS`; timeout phải ngắn hơn lease.
+
 Log nằm tại `%APPDATA%/humami-print-bridge/logs/bridge.log`. Local API dùng cho trang cấu hình: `http://127.0.0.1:17831`.
