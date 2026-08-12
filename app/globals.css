@@ -1486,7 +1486,7 @@ a { color: inherit; text-decoration: none; }
   .pos-order-shell .pos-food-card footer > strong { font-size: 14px; }
   .pos-order-shell .pos-add { width: 34px; height: 34px; }
   .pos-mobile-cart { left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); min-height: 52px; border-radius: 16px; }
-  .pos-order-shell .pos-cart { height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
+  .pos-order-shell .pos-cart { z-index: 90; height: 100dvh; padding-bottom: env(safe-area-inset-bottom); }
   .pos-order-shell .pos-cart-head { position: sticky; z-index: 3; top: 0; margin: 0; padding: 17px 15px 13px; background: rgba(255,255,255,.97); }
   .pos-order-shell .pos-cart-lines { padding: 0 15px; }
   .pos-order-shell .pos-cart-line-legacy { grid-template-columns: 38px minmax(0,1fr) auto; gap: 9px; min-height: 88px; }
