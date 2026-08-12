@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, FileX2, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
+import { ArrowRight, BellRing, Check, FileX2, HandCoins, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import pushStyles from "@/components/push-notification-settings.module.css";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
 type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid" | "stale_session";
@@ -43,6 +44,8 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [now, setNow] = useState(0);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [boundSession, setBoundSession] = useState<BoundSession | null>(null);
+  const [paymentDialog, setPaymentDialog] = useState(false);
+  const [requestingPayment, setRequestingPayment] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
@@ -261,6 +264,41 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     );
   }
 
+  async function requestPayment() {
+    if (tableToken.startsWith("demo")) {
+      setPaymentDialog(false);
+      setGuestState("payment_pending");
+      return;
+    }
+    if (!boundSession) {
+      setToast(locale === "vi" ? "Phiên bàn chưa được xác nhận. Vui lòng tải lại trang." : "Die Tischsitzung ist noch nicht bestätigt.");
+      return;
+    }
+    setRequestingPayment(true);
+    try {
+      const response = await fetch("/api/guest/payment-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tableToken,
+          guestToken: window.localStorage.getItem("humami-guest-token"),
+          expectedSessionId: boundSession.id,
+          expectedSessionNonce: boundSession.nonce,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || (locale === "vi" ? "Không thể gửi yêu cầu thanh toán" : "Zahlungsanfrage konnte nicht gesendet werden"));
+      setPaymentDialog(false);
+      setCart([]);
+      setDrawer(false);
+      setGuestState("payment_pending");
+    } catch (requestError) {
+      setToast(requestError instanceof Error ? requestError.message : (locale === "vi" ? "Không thể gửi yêu cầu thanh toán" : "Zahlungsanfrage konnte nicht gesendet werden"));
+    } finally {
+      setRequestingPayment(false);
+    }
+  }
+
   return (
     <main className="app-shell">
       <nav className="app-nav">
@@ -274,6 +312,10 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       </nav>
       {guestCount > 0 && <><div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món ăn vòng này" : "Speisen dieser Runde"}{drinkQuantity > 0 && <small>{locale === "vi" ? ` + ${drinkQuantity} đồ uống` : ` + ${drinkQuantity} Getränke`}</small>}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>{isBuffet && <div className="guest-buffet-summary"><b>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName}</b><span>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}</span><strong>{locale === "vi" ? "Tổng buffet" : "Buffet gesamt"}: {money(buffetCoverTotal)}</strong></div>}</>}
+      {(tableToken.startsWith("demo") || (guestStateReady && guestState === "open")) && <div className={pushStyles.requestBar}>
+        <div className={pushStyles.requestCopy}><span><HandCoins size={18} /></span><div><b>{locale === "vi" ? "Bạn đã dùng bữa xong?" : "Möchten Sie bezahlen?"}</b><small>{locale === "vi" ? "Gọi nhân viên tới bàn để thanh toán" : "Rufen Sie das Personal zum Bezahlen"}</small></div></div>
+        <button className={pushStyles.requestButton} onClick={() => setPaymentDialog(true)}><BellRing size={16} />{locale === "vi" ? "Yêu cầu thanh toán" : "Zahlung anfordern"}</button>
+      </div>}
       <section className="page-wrap order-page-wrap">
         <header className="order-hero">
           <div className="order-hero-copy">
@@ -350,11 +392,19 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
           </aside>
         </div>
       )}
+      {paymentDialog && <div className={pushStyles.dialogBackdrop} onClick={() => !requestingPayment && setPaymentDialog(false)}>
+        <section className={pushStyles.dialog} role="dialog" aria-modal="true" aria-labelledby="payment-request-title" onClick={event => event.stopPropagation()}>
+          <span className={pushStyles.dialogIcon}><HandCoins size={23} /></span>
+          <h2 id="payment-request-title">{locale === "vi" ? "Gọi nhân viên thanh toán?" : "Personal zum Bezahlen rufen?"}</h2>
+          <p>{locale === "vi" ? "Sau khi xác nhận, bàn sẽ chuyển sang chờ thanh toán và bạn không thể gọi thêm món." : "Nach der Bestätigung wartet der Tisch auf die Zahlung und weitere Bestellungen sind nicht mehr möglich."}</p>
+          <div className={pushStyles.dialogActions}><button disabled={requestingPayment} onClick={() => setPaymentDialog(false)}>{locale === "vi" ? "Chưa, quay lại" : "Zurück"}</button><button disabled={requestingPayment} onClick={requestPayment}>{requestingPayment ? (locale === "vi" ? "Đang gửi…" : "Wird gesendet…") : (locale === "vi" ? "Gọi nhân viên" : "Personal rufen")}</button></div>
+        </section>
+      </div>}
       {toast && <div className="toast">{toast}</div>}
       {!guestStateReady && !tableToken.startsWith("demo") && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Đang kiểm tra bàn" : "Tisch wird geprüft"}</h2><p>{locale === "vi" ? "Vui lòng chờ trong giây lát…" : "Bitte einen Moment warten…"}</p></div></div>}
       {guestState === "stale_session" && <div className="guest-session-closed"><div><X size={34} /><h2>{locale === "vi" ? "Phiên gọi món đã thay đổi" : "Die Tischsitzung wurde geändert"}</h2><p>{locale === "vi" ? "Phiên cũ đã kết thúc. Vui lòng quét lại mã QR trên bàn để bắt đầu lượt mới." : "Die vorherige Sitzung ist beendet. Bitte scannen Sie den QR-Code am Tisch erneut."}</p><button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu phiên mới" : "Neue Sitzung starten"}</button></div></div>}
-      {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p></div></div>}
-      {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}
+      {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p><button className="guest-new-visit" onClick={() => setPaymentDialog(true)}>{locale === "vi" ? "Yêu cầu thanh toán" : "Zahlung anfordern"}</button></div></div>}
+      {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><BellRing size={34} /><h2>{locale === "vi" ? "Nhân viên đã nhận yêu cầu" : "Zahlungswunsch gesendet"}</h2><p>{locale === "vi" ? "Vui lòng chờ tại bàn. Nhân viên sẽ đến hỗ trợ thanh toán trong ít phút." : "Bitte warten Sie am Tisch. Das Personal kommt in Kürze zum Bezahlen."}</p></div></div>}
       {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{guestTableStatus === "available" ? (locale === "vi" ? "Bàn đã sẵn sàng. Bạn có thể bắt đầu một lượt gọi món hoàn toàn mới." : "Der Tisch ist bereit. Sie können eine neue Bestellung beginnen.") : (locale === "vi" ? "Cảm ơn quý khách. Vui lòng chờ nhân viên chuẩn bị lại bàn nếu muốn gọi lượt mới." : "Vielen Dank. Bitte warten Sie, bis der Tisch wieder freigegeben wurde.")}</p>{guestTableStatus === "available" && <button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu lượt gọi món mới" : "Neue Bestellung beginnen"}</button>}</div></div>}
     </main>
   );

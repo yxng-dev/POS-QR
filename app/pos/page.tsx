@@ -136,6 +136,13 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         setOperationsReady(true);
         return;
       }
+      const requestedTableId = new URLSearchParams(window.location.search).get("table");
+      const requestedTable = tableRows.find(table => table.id === requestedTableId);
+      if (requestedTable) {
+        selectTable(requestedTable.id);
+        setOperationsReady(true);
+        return;
+      }
       const storedTableId = window.localStorage.getItem("humami-pos-table");
       const storedTable = tableRows.find(table => table.id === storedTableId);
       const occupiedTable = tableRows.find(table => table.status !== "available");

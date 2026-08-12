@@ -1,0 +1,56 @@
+.card { display: grid; gap: 22px; max-width: 720px; padding: clamp(20px, 4vw, 30px); border: 1px solid #e3ddd5; border-radius: 22px; background: linear-gradient(145deg, #fff 0%, #fbf8f4 100%); }
+.hero { display: flex; align-items: flex-start; gap: 16px; }
+.icon { width: 50px; height: 50px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 16px; background: #1c1917; color: #fff; }
+.hero h3 { margin: 0 0 6px; font-size: 20px; }
+.hero p { margin: 0; color: #79716a; font-size: 13px; line-height: 1.6; }
+.status { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 15px 17px; border-radius: 15px; background: #f2eee9; }
+.status span { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 800; }
+.status i { width: 9px; height: 9px; border-radius: 50%; background: #a8a29e; box-shadow: 0 0 0 5px rgba(168,162,158,.14); }
+.status[data-enabled="true"] { background: #edf6ef; }
+.status[data-enabled="true"] i { background: #2f8a4b; box-shadow: 0 0 0 5px rgba(47,138,75,.14); }
+.status small { color: #8d857e; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.primary, .secondary, .danger { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 13px; padding: 0 17px; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.primary { border: 0; background: #f45108; color: #fff; box-shadow: 0 10px 24px rgba(244,81,8,.2); }
+.secondary { border: 1px solid #dcd5cd; background: #fff; color: #292524; }
+.danger { border: 1px solid #e8c8c1; background: #fff7f5; color: #b3412d; }
+.primary:disabled, .secondary:disabled, .danger:disabled { cursor: wait; opacity: .55; }
+.message { margin: 0; padding: 11px 13px; border-radius: 11px; background: #f1eee9; color: #5f574f; font-size: 12px; line-height: 1.5; }
+.message[data-error="true"] { background: #fff1ee; color: #a43b29; }
+.instructions { display: grid; gap: 10px; padding-top: 5px; border-top: 1px solid #e6e0d9; }
+.instructions b { font-size: 13px; }
+.instructions ol { margin: 0; padding-left: 20px; color: #746d66; font-size: 12px; line-height: 1.8; }
+
+.requestBar { width: min(1180px, calc(100% - 32px)); display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 12px auto 0; padding: 13px 15px 13px 18px; border: 1px solid #eadfd4; border-radius: 17px; background: #fffaf6; }
+.requestCopy { min-width: 0; display: flex; align-items: center; gap: 11px; }
+.requestCopy > span { width: 35px; height: 35px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 11px; background: #f45108; color: white; }
+.requestCopy b, .requestCopy small { display: block; }
+.requestCopy b { font-size: 13px; }
+.requestCopy small { margin-top: 2px; color: #877e76; font-size: 10px; }
+.requestButton { min-height: 42px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; padding: 0 15px; background: #1c1917; color: #fff; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.dialogBackdrop { position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 20px; background: rgba(20,18,16,.72); backdrop-filter: blur(8px); }
+.dialog { width: min(100%, 430px); padding: 26px; border-radius: 24px; background: #fff; color: #1f1b18; box-shadow: 0 30px 90px rgba(0,0,0,.32); }
+.dialogIcon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 15px; background: #fff0e9; color: #f45108; }
+.dialog h2 { margin: 20px 0 8px; font-size: 25px; }
+.dialog p { margin: 0; color: #776f68; font-size: 13px; line-height: 1.6; }
+.dialogActions { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; margin-top: 24px; }
+.dialogActions button { min-height: 48px; border-radius: 13px; font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
+.dialogActions button:first-child { border: 1px solid #ddd5ce; background: #fff; color: #49423c; }
+.dialogActions button:last-child { border: 0; background: #f45108; color: #fff; }
+.dialogActions button:disabled { cursor: wait; opacity: .55; }
+
+@media (max-width: 640px) {
+  .status { align-items: flex-start; flex-direction: column; }
+  .actions > button { width: 100%; }
+  .requestBar { width: calc(100% - 20px); align-items: stretch; flex-direction: column; margin-top: 9px; }
+  .requestButton { width: 100%; min-height: 46px; }
+  .dialog { padding: 23px 20px; }
+}
+
+.adminToast { position: fixed; right: 20px; bottom: 20px; z-index: 130; width: min(390px, calc(100vw - 40px)); display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 14px; background: #1c1917; color: #fff; box-shadow: 0 24px 70px rgba(0,0,0,.35); }
+.adminToast > span { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 13px; background: #f45108; }
+.adminToast b, .adminToast small { display: block; }
+.adminToast b { font-size: 13px; }
+.adminToast small { margin-top: 3px; color: #c8c1ba; font-size: 10px; }
+.adminToast button { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 11px; background: #fff; color: #1c1917; cursor: pointer; }
+@media (max-width: 640px) { .adminToast { right: 10px; bottom: 10px; width: calc(100vw - 20px); } }
