@@ -9,13 +9,14 @@ import type { Category, MenuItem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 
+const postgresUuid = z.string().trim().regex(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
 const schema = z.object({
   name: z.string().trim().min(2),
   name_de: z.string().trim().max(160),
   price: z.coerce.number().min(0),
   included_in_buffet: z.boolean(),
   extra_price: z.coerce.number().min(0),
-  category_id: z.string().uuid(),
+  category_id: postgresUuid,
   description: z.string().trim().max(500),
   description_de: z.string().trim().max(500),
   item_type: z.enum(["COMBO", "FOOD", "DRINK"]),
