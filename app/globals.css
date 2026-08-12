@@ -629,10 +629,13 @@ a { color: inherit; text-decoration: none; }
 
 /* Floor map — use the same soft violet, white and orange language as the POS. */
 .pos-floor-shell {
-  min-height: 100%;
+  height: 100%;
+  min-height: 0;
   background: #f4f0f5;
   color: #171313;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 .pos-loading-shell { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; background: #f5f1f6; color: #756c72; }
 .pos-loading-shell .brand { color: #211f20; font-size: 28px; font-weight: 900; letter-spacing: .12em; }
@@ -1420,6 +1423,53 @@ a { color: inherit; text-decoration: none; }
   .pos-module-content .admin-head button, .pos-module-content .admin-head a { min-height: 44px; }
   .pos-module-content .table-shell { border-radius: 16px; }
   .pos-module-content .settings-tabs { position: sticky; top: -18px; z-index: 5; border-radius: 0 0 16px 16px; }
+
+  .menu-admin-page .admin-head { gap: 10px; margin-bottom: 10px; }
+  .menu-admin-page .admin-head .section-kicker { margin-bottom: 5px; font-size: 9px; }
+  .menu-admin-page .page-title { font-size: 26px; line-height: 1.05; }
+  .menu-admin-page .admin-head .muted { margin: 5px 0 0; font-size: 11px; }
+  .menu-admin-page .admin-head-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .menu-admin-page .admin-head-actions button { min-height: 40px; padding: 0 10px; font-size: 11px; }
+  .menu-admin-page .menu-admin-tools { gap: 7px; margin: 10px 0 12px; }
+  .menu-admin-page .menu-admin-tools > label { min-height: 40px; border-radius: 12px; }
+  .menu-admin-page .menu-admin-tools input { height: 38px; font-size: 12px; }
+  .menu-admin-page .menu-admin-tools > div { margin-inline: -13px; padding: 0 13px 2px; scrollbar-width: none; }
+  .menu-admin-page .menu-admin-tools > div::-webkit-scrollbar { display: none; }
+  .menu-admin-page .menu-admin-tools button { flex: 0 0 auto; padding: 7px 10px; font-size: 9px; }
+  .menu-admin-page .table-shell { overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .menu-admin-page .data-table { min-width: 0; display: block; }
+  .menu-admin-page .data-table thead { display: none; }
+  .menu-admin-page .data-table tbody { display: grid; gap: 8px; }
+  .menu-admin-page .data-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 10px;
+    padding: 11px;
+    border-radius: 15px;
+    background: #fff;
+    box-shadow: 0 7px 20px rgba(76,55,67,.045);
+  }
+  .menu-admin-page .data-table td { min-width: 0; padding: 0; border: 0; font-size: 10px; }
+  .menu-admin-page .menu-item-main { grid-column: 1; grid-row: 1; }
+  .menu-admin-page .item-cell { min-width: 0; gap: 9px; }
+  .menu-admin-page .item-cell .thumb { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 10px; background-color: #f3eff2; }
+  .menu-admin-page .item-cell > div:last-child { min-width: 0; }
+  .menu-admin-page .item-cell strong { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .menu-admin-page .item-cell .muted { overflow: hidden; margin-top: 2px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-admin-page .menu-item-actions { grid-column: 2; grid-row: 1; align-self: start; }
+  .menu-admin-page .menu-item-actions .nav-actions { gap: 4px; }
+  .menu-admin-page .menu-item-actions .icon-btn { width: 31px; height: 31px; min-height: 31px; border-radius: 9px; }
+  .menu-admin-page .menu-item-type { grid-column: 1; grid-row: 2; }
+  .menu-admin-page .menu-item-category { grid-column: 2; grid-row: 2; max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-admin-page .menu-item-price { grid-column: 1; grid-row: 3; }
+  .menu-admin-page .menu-item-status { grid-column: 2; grid-row: 3; justify-self: end; }
+  .menu-admin-page .menu-item-type,
+  .menu-admin-page .menu-item-category,
+  .menu-admin-page .menu-item-price { color: #4f474b; }
+  .menu-admin-page .menu-item-type::before,
+  .menu-admin-page .menu-item-category::before,
+  .menu-admin-page .menu-item-price::before { content: attr(data-label) " · "; color: #a0969d; font-size: 8px; font-weight: 700; text-transform: uppercase; }
+  .menu-admin-page .availability { min-height: 27px; border: 0; padding: 4px 8px; font-size: 8px; }
 
   .pos-order-shell .pos-menu-panel { padding: 12px 10px 92px; }
   .pos-order-shell .pos-menu-tools { position: sticky; z-index: 8; top: 0; gap: 8px; padding: 2px 0 8px; background: #f4f0f5; }
