@@ -5,7 +5,7 @@ import { use, useEffect, useMemo, useState } from "react";
 import { Check, Minus, Plus, Search, ShoppingBag, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import type { Category, MenuItem } from "@/lib/types";
+import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
@@ -33,6 +33,8 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [buffetTimeSlotName, setBuffetTimeSlotName] = useState<string | null>(null);
   const [buffetTimeSlotNameDe, setBuffetTimeSlotNameDe] = useState<string | null>(null);
   const [buffetGuests, setBuffetGuests] = useState<BuffetGuestSummary[]>([]);
+  const [buffetGuestTypes, setBuffetGuestTypes] = useState<BuffetGuestType[]>([]);
+  const [activeBuffetGuestTypeId, setActiveBuffetGuestTypeId] = useState("");
   const [guestTableNumber, setGuestTableNumber] = useState<string | null>(null);
   const [roundLimit, setRoundLimit] = useState(0);
   const [nextRoundAt, setNextRoundAt] = useState<number | null>(null);
@@ -127,10 +129,16 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     fetch("/api/menu").then(response => response.ok ? response.json() : null).then(data => {
       if (data?.categories?.length) setCategories(data.categories);
       if (data?.menu?.length) setMenu(data.menu);
+      if (data?.buffetGuestTypes?.length) setBuffetGuestTypes(data.buffetGuestTypes);
     }).catch(() => undefined);
   }, []);
 
-  const visible = menu.filter((item) => {
+  const selectedBuffetGuestTypeId = buffetGuestTypes.some(guestType => guestType.id === activeBuffetGuestTypeId)
+    ? activeBuffetGuestTypeId
+    : buffetGuestTypes[0]?.id ?? "";
+  const guestTypeMenu = menu.filter(item => !isBuffet || !selectedBuffetGuestTypeId || item.buffet_guest_type_ids?.includes(selectedBuffetGuestTypeId));
+  const menuCategories = categories.filter(category => guestTypeMenu.some(item => item.category_id === category.id));
+  const visible = guestTypeMenu.filter((item) => {
     const inCategory = active === "all" || item.category_id === active;
     const query = search.trim().toLocaleLowerCase(locale);
     return inCategory && (!query || item.name.toLocaleLowerCase(locale).includes(query) || item.name_de?.toLocaleLowerCase(locale).includes(query));
@@ -246,10 +254,11 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       <section className="page-wrap">
         <p className="section-kicker">{locale === "vi" ? `Xin chào, bàn ${tableNumber}` : `Willkommen, Tisch ${tableNumber}`}</p>
         <h1 className="page-title">{locale === "vi" ? <>Hôm nay bạn<br />muốn dùng gì?</> : <>Was möchten Sie<br />heute genießen?</>}</h1>
+        {isBuffet && buffetGuestTypes.length > 0 && <div className="guest-type-menu"><span>{locale === "vi" ? "Chọn thực đơn" : "Menü auswählen"}</span><div>{buffetGuestTypes.map(guestType => <button key={guestType.id} className={selectedBuffetGuestTypeId === guestType.id ? "active" : ""} onClick={() => { setActiveBuffetGuestTypeId(guestType.id); setActive("all"); }}>{locale === "de" ? guestType.name_de || guestType.name_vi : guestType.name_vi}</button>)}</div></div>}
         <label className="menu-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={locale === "vi" ? "Tìm món, số món…" : "Gericht oder Nummer suchen…"} /></label>
         <div className="tabs">
           <button className={`tab ${active === "all" ? "active" : ""}`} onClick={() => setActive("all")}>{locale === "vi" ? "Tất cả" : "Alle"}</button>
-          {categories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{locale === "de" ? category.name_de ?? category.name : category.name}</button>)}
+          {menuCategories.map((category) => <button key={category.id} className={`tab ${active === category.id ? "active" : ""}`} onClick={() => setActive(category.id)}>{locale === "de" ? category.name_de ?? category.name : category.name}</button>)}
         </div>
         <div className="food-grid">
           {visible.map((item) => (
@@ -261,6 +270,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
               </div>
             </article>
           ))}
+          {!visible.length && <div className="guest-menu-empty"><Utensils size={26} /><b>{locale === "vi" ? "Chưa có món trong thực đơn này" : "Noch keine Gerichte in diesem Menü"}</b><span>{locale === "vi" ? "Bạn có thể chọn thực đơn khác hoặc liên hệ nhân viên." : "Wählen Sie ein anderes Menü oder wenden Sie sich an das Personal."}</span></div>}
         </div>
       </section>
       {quantity > 0 && <button className="cart-bar" onClick={() => setDrawer(true)}><span>{quantity} {locale === "vi" ? "món" : "Artikel"}</span><strong>{money(total)}</strong><span>{locale === "vi" ? "Xem giỏ" : "Warenkorb"} →</span></button>}

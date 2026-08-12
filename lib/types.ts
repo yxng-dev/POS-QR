@@ -7,6 +7,7 @@ export type MenuItem = {
   price: number;
   included_in_buffet?: boolean;
   extra_price?: number;
+  buffet_guest_type_ids?: string[];
   description: string | null;
   description_de?: string | null;
   image_url: string | null;
@@ -15,6 +16,7 @@ export type MenuItem = {
 };
 
 export type Category = { id: string; name: string; name_de?: string | null; sort_order: number };
+export type BuffetGuestType = { id: string; name_vi: string; name_de?: string | null; sort_order: number; is_active?: boolean };
 export type OrderStatus = "pending" | "confirmed" | "cooking" | "ready" | "served" | "paid" | "cancelled";
 
 export type Order = {
