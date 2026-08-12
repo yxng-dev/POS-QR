@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Building2, ChevronDown, ChevronUp, ChefHat, Eye, EyeOff, GripVertical, Plus, Printer, ReceiptText, RefreshCw, Save, ShieldCheck, Trash2 } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, ChefHat, Eye, EyeOff, GripVertical, Plus, Printer, ReceiptText, RefreshCw, Save, ShieldCheck, Trash2, Users } from "lucide-react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -19,6 +19,9 @@ type PrintJobRow = { id: string; job_type: string; station: string; status: "que
 type SecurityConfig = { idle_timeout_minutes: number };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest: string; sort_order: number };
 type WindowsPrinter = { name: string; display_name: string; description: string; status: number; is_default: boolean };
+type BuffetGuestType = { id: string; name_vi: string; name_de: string | null; sort_order: number; is_active: boolean };
+type BuffetTimeSlot = { id: string; name_vi: string; name_de: string | null; start_time: string; end_time: string; sort_order: number; is_active: boolean };
+type BuffetPriceRow = { guest_type_id: string; time_slot_id: string; price: number };
 const defaultStore: StoreProfile = { name: "Humami", subtitle: "Sushi Bar", address: "", phone: "", currency: "EUR", locale: "vi", timezone: "Europe/Berlin" };
 const defaultReportBlocks: ReportBlock[] = [
   { id: "logo", type: "logo", label_vi: "Logo", label_de: "Logo", visible: false },
@@ -34,6 +37,20 @@ const defaultReportBlocks: ReportBlock[] = [
 ];
 const defaultReceipt: ReceiptConfig = { footer_vi: "Cảm ơn quý khách!", footer_de: "Vielen Dank!", show_logo: true, logo_data_url: "", paper_width_mm: 80, default_language: "vi", font_size: 12, density: "comfortable", report_blocks: defaultReportBlocks };
 const defaultKitchen: ReceiptConfig = { ...defaultReceipt, footer_vi: "Phiếu bếp", footer_de: "Küchenbon", report_blocks: defaultReportBlocks.map(block => ({ ...block, visible: ["meta", "items", "custom_text"].includes(block.type || block.id) })) };
+
+const buffetPriceKey = (guestTypeId: string, timeSlotId: string) => `${guestTypeId}:${timeSlotId}`;
+const formatBuffetPrice = (value: number) => (value / 100).toFixed(2).replace(".", ",");
+const timeMinutes = (value: string) => {
+  const [hours, minutes] = value.slice(0, 5).split(":").map(Number);
+  return hours * 60 + minutes;
+};
+const slotSegments = (slot: BuffetTimeSlot) => {
+  const start = timeMinutes(slot.start_time);
+  const end = timeMinutes(slot.end_time);
+  return start < end ? [[start, end]] : [[start, 1440], [0, end]];
+};
+const buffetSlotsOverlap = (left: BuffetTimeSlot, right: BuffetTimeSlot) =>
+  slotSegments(left).some(([leftStart, leftEnd]) => slotSegments(right).some(([rightStart, rightEnd]) => leftStart < rightEnd && rightStart < leftEnd));
 
 function normalizeReportBlocks(blocks?: ReportBlock[]) {
   return blocks ? [...blocks] : [...defaultReportBlocks];
@@ -68,7 +85,7 @@ function SortableReportBlock({ block, index, count, language, onToggle, onChange
 export default function SettingsPage() {
   const { locale } = useI18n();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const [tab, setTab] = useState<"general" | "receipt" | "kitchen" | "printers" | "security">("general");
+  const [tab, setTab] = useState<"general" | "buffet" | "receipt" | "kitchen" | "printers" | "security">("general");
   const [store, setStore] = useState(defaultStore);
   const [templateKind, setTemplateKind] = useState<PrintTemplateKind>("receipt");
   const [printTemplates, setPrintTemplates] = useState<Record<PrintTemplateKind, ReceiptConfig>>({ kitchen: defaultKitchen, provisional: defaultReceipt, receipt: defaultReceipt });
@@ -86,7 +103,7 @@ export default function SettingsPage() {
   const reportSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   const load = useCallback(async () => {
-    const [{ data, error }, printerResult, jobResult] = await Promise.all([
+    const [{ data, error }, printerResult, jobResult, guestTypeResult, timeSlotResult, buffetPriceResult] = await Promise.all([
       supabase.from("app_settings").select("key,value"),
       supabase.from("printers").select("*").order("name"),
       supabase.from("print_jobs").select("id,job_type,station,status,attempts,error_message,created_at").order("created_at", { ascending: false }).limit(12),
@@ -102,6 +119,9 @@ export default function SettingsPage() {
       if (row.key === "security") setSecurity({ idle_timeout_minutes: Number((row.value as SecurityConfig).idle_timeout_minutes) || 480 });
       if (row.key === "kitchen_categories") setKitchenCategories(((row.value as { items?: KitchenCategory[] }).items ?? []).sort((a, b) => a.sort_order - b.sort_order));
     }
+  const [buffetGuestTypes, setBuffetGuestTypes] = useState<BuffetGuestType[]>([]);
+  const [buffetTimeSlots, setBuffetTimeSlots] = useState<BuffetTimeSlot[]>([]);
+  const [buffetPrices, setBuffetPrices] = useState<Record<string, string>>({});
   }, []);
   useEffect(() => { queueMicrotask(load); }, [load]);
 
@@ -111,10 +131,18 @@ export default function SettingsPage() {
     setMessage(error ? error.message : tr("Đã lưu cấu hình.", "Einstellungen gespeichert."));
     setSaving(false);
   }
+      supabase.from("buffet_guest_types").select("id,name_vi,name_de,sort_order,is_active").order("sort_order"),
+      supabase.from("buffet_time_slots").select("id,name_vi,name_de,start_time,end_time,sort_order,is_active").order("sort_order"),
+      supabase.from("buffet_prices").select("guest_type_id,time_slot_id,price"),
 
   async function addPrinter() {
+    const buffetLoadError = guestTypeResult.error ?? timeSlotResult.error ?? buffetPriceResult.error;
+    if (buffetLoadError) setMessage(buffetLoadError.message);
     if (!newPrinter.name.trim() || !newPrinter.device_name.trim()) return;
     const { error: deactivateError } = await supabase.from("printers").update({ is_active: false }).eq("station", newPrinter.station).eq("is_active", true);
+    setBuffetGuestTypes((guestTypeResult.data ?? []) as BuffetGuestType[]);
+    setBuffetTimeSlots((timeSlotResult.data ?? []) as BuffetTimeSlot[]);
+    setBuffetPrices(Object.fromEntries(((buffetPriceResult.data ?? []) as BuffetPriceRow[]).map(row => [buffetPriceKey(row.guest_type_id, row.time_slot_id), formatBuffetPrice(row.price)])));
     if (deactivateError) { setMessage(deactivateError.message); return; }
     const { error } = await supabase.from("printers").insert(newPrinter);
     if (error) setMessage(error.message);
@@ -197,6 +225,85 @@ export default function SettingsPage() {
     });
   }
 
+  function addBuffetGuestType() {
+    setBuffetGuestTypes(current => [...current, {
+      id: crypto.randomUUID(), name_vi: "", name_de: "", sort_order: current.length, is_active: true,
+    }]);
+  }
+
+  function addBuffetTimeSlot() {
+    setBuffetTimeSlots(current => [...current, {
+      id: crypto.randomUUID(), name_vi: "", name_de: "", start_time: "10:00", end_time: "14:00",
+      sort_order: current.length, is_active: true,
+    }]);
+  }
+
+  async function removeBuffetGuestType(row: BuffetGuestType) {
+    if (!window.confirm(tr(`Xóa nhóm “${row.name_vi || "chưa đặt tên"}”?`, `Gruppe „${row.name_de || row.name_vi || "ohne Namen"}“ löschen?`))) return;
+    const { error } = await supabase.from("buffet_guest_types").delete().eq("id", row.id);
+    if (error) { setMessage(error.message); return; }
+    setBuffetGuestTypes(current => current.filter(item => item.id !== row.id));
+    setMessage(tr("Đã xóa nhóm khách.", "Gästegruppe gelöscht."));
+  }
+
+  async function removeBuffetTimeSlot(row: BuffetTimeSlot) {
+    if (!window.confirm(tr(`Xóa khung giờ “${row.name_vi || "chưa đặt tên"}”?`, `Zeitfenster „${row.name_de || row.name_vi || "ohne Namen"}“ löschen?`))) return;
+    const { error } = await supabase.from("buffet_time_slots").delete().eq("id", row.id);
+    if (error) { setMessage(error.message); return; }
+    setBuffetTimeSlots(current => current.filter(item => item.id !== row.id));
+    setMessage(tr("Đã xóa khung giờ.", "Zeitfenster gelöscht."));
+  }
+
+  async function saveBuffetConfiguration() {
+    const guestTypes = buffetGuestTypes.map((item, index) => ({ ...item, name_vi: item.name_vi.trim(), name_de: item.name_de?.trim() || null, sort_order: index }));
+    const timeSlots = buffetTimeSlots.map((item, index) => ({ ...item, name_vi: item.name_vi.trim(), name_de: item.name_de?.trim() || null, start_time: item.start_time.slice(0, 5), end_time: item.end_time.slice(0, 5), sort_order: index }));
+    if (!guestTypes.length || guestTypes.some(item => !item.name_vi)) {
+      setMessage(tr("Cần ít nhất một nhóm khách và tên tiếng Việt không được để trống.", "Mindestens eine Gästegruppe mit vietnamesischem Namen ist erforderlich."));
+      return;
+    }
+    if (!guestTypes.some(item => item.is_active)) {
+      setMessage(tr("Cần bật ít nhất một nhóm khách.", "Mindestens eine Gästegruppe muss aktiv sein."));
+      return;
+    }
+    if (!timeSlots.length || timeSlots.some(item => !item.name_vi || !/^\d{2}:\d{2}$/.test(item.start_time) || !/^\d{2}:\d{2}$/.test(item.end_time) || item.start_time === item.end_time)) {
+      setMessage(tr("Cần ít nhất một khung giờ; giờ bắt đầu và kết thúc phải khác nhau.", "Mindestens ein gültiges Zeitfenster ist erforderlich."));
+      return;
+    }
+    const activeSlots = timeSlots.filter(item => item.is_active);
+    if (!activeSlots.length) {
+      setMessage(tr("Cần bật ít nhất một khung giờ.", "Mindestens ein Zeitfenster muss aktiv sein."));
+      return;
+    }
+    if (activeSlots.some((slot, index) => activeSlots.slice(index + 1).some(other => buffetSlotsOverlap(slot, other)))) {
+      setMessage(tr("Các khung giờ đang bật không được chồng lấn.", "Aktive Zeitfenster dürfen sich nicht überschneiden."));
+      return;
+    }
+    const prices = guestTypes.flatMap(guestType => timeSlots.map(timeSlot => {
+      const rawValue = buffetPrices[buffetPriceKey(guestType.id, timeSlot.id)] ?? "0";
+      const parsed = Number(rawValue.replace(",", "."));
+      return { guest_type_id: guestType.id, time_slot_id: timeSlot.id, price: Math.round(parsed * 100) };
+    }));
+    if (prices.some(item => !Number.isFinite(item.price) || item.price < 0)) {
+      setMessage(tr("Bảng giá có giá trị không hợp lệ.", "Die Preismatrix enthält einen ungültigen Wert."));
+      return;
+    }
+
+    setSaving(true);
+    setMessage("");
+    if (timeSlots.length) {
+      const { error } = await supabase.from("buffet_time_slots").update({ is_active: false }).in("id", timeSlots.map(item => item.id));
+      if (error) { setMessage(error.message); setSaving(false); return; }
+    }
+    const guestResult = await supabase.from("buffet_guest_types").upsert(guestTypes);
+    if (guestResult.error) { setMessage(guestResult.error.message); setSaving(false); return; }
+    const slotResult = await supabase.from("buffet_time_slots").upsert(timeSlots);
+    if (slotResult.error) { setMessage(slotResult.error.message === "BUFFET_TIME_SLOT_OVERLAP" ? tr("Các khung giờ đang bật không được chồng lấn.", "Aktive Zeitfenster dürfen sich nicht überschneiden.") : slotResult.error.message); setSaving(false); return; }
+    const priceResult = await supabase.from("buffet_prices").upsert(prices);
+    setMessage(priceResult.error ? priceResult.error.message : tr("Đã lưu nhóm khách, khung giờ và bảng giá buffet.", "Buffetgruppen, Zeitfenster und Preise wurden gespeichert."));
+    setSaving(false);
+    if (!priceResult.error) await load();
+  }
+
   function addCustomTextBlock() {
     const id = `custom_text_${Date.now()}`;
     setReceipt(current => ({ ...current, report_blocks: [...normalizeReportBlocks(current.report_blocks), { id, type: "custom_text", label_vi: "Văn bản", label_de: "Text", content_vi: "Nội dung mới", content_de: "Neuer Text", visible: true }] }));
@@ -256,6 +363,7 @@ export default function SettingsPage() {
         </div><div className="report-add-actions"><label className="secondary-btn report-upload-button"><Plus size={14} />{receipt.logo_data_url ? tr("Đổi logo", "Logo ändern") : tr("Upload logo", "Logo hochladen")}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={event => uploadReceiptLogo(event.target.files?.[0])} /></label>{receipt.logo_data_url && <button className="secondary-btn" onClick={() => setReceipt(current => ({ ...current, logo_data_url: "", report_blocks: current.report_blocks.filter(block => (block.type || block.id) !== "logo") }))}><Trash2 size={14} />{tr("Xóa logo", "Logo löschen")}</button>}<button className="secondary-btn" onClick={showAddressBlock}><Plus size={14} />{tr("Địa chỉ", "Adresse")}</button><button className="secondary-btn" onClick={addCustomTextBlock}><Plus size={14} />{tr("Thêm văn bản", "Text hinzufügen")}</button><select className="report-add-select" value="" onChange={event => { addStandardBlock(event.target.value); event.target.value = ""; }}><option value="">＋ {tr("Thêm trường", "Feld hinzufügen")}</option>{defaultReportBlocks.filter(definition => !normalizeReportBlocks(receipt.report_blocks).some(block => (block.type || block.id) === definition.id)).map(definition => <option key={definition.id} value={definition.id}>{tr(definition.label_vi, definition.label_de)}</option>)}</select></div><DndContext sensors={reportSensors} collisionDetection={closestCenter} onDragEnd={dropReportBlock}><SortableContext items={normalizeReportBlocks(receipt.report_blocks).map(block => block.id)} strategy={verticalListSortingStrategy}><div className="report-block-list">{normalizeReportBlocks(receipt.report_blocks).map((block, index, blocks) => <SortableReportBlock key={block.id} block={block} index={index} count={blocks.length} language={locale} onToggle={() => setReceipt(current => ({ ...current, report_blocks: normalizeReportBlocks(current.report_blocks).map(item => item.id === block.id ? { ...item, visible: !item.visible } : item) }))} onChange={(field, value) => setReceipt(current => ({ ...current, report_blocks: normalizeReportBlocks(current.report_blocks).map(item => item.id === block.id ? { ...item, [field]: value } : item) }))} onMove={direction => moveReportBlock(index, direction)} onRemove={() => setReceipt(current => ({ ...current, report_blocks: current.report_blocks.filter(item => item.id !== block.id) }))} />)}</div></SortableContext></DndContext><div className="settings-form-grid report-footer-fields">
           <label>Footer VI<input value={receipt.footer_vi} onChange={event => setReceipt({ ...receipt, footer_vi: event.target.value })} /></label>
           <label>Footer DE<input value={receipt.footer_de} onChange={event => setReceipt({ ...receipt, footer_de: event.target.value })} /></label>
+        <button className={tab === "buffet" ? "active" : ""} onClick={() => setTab("buffet")}><Users size={17} /><span>{tr("Giá buffet", "Buffetpreise")}</span></button>
         </div><div className="settings-inline-actions"><button className="secondary-btn" onClick={() => setReceipt(current => ({ ...(templateKind === "kitchen" ? defaultKitchen : defaultReceipt), footer_vi: current.footer_vi, footer_de: current.footer_de }))}>{tr("Khôi phục bố cục", "Layout zurücksetzen")}</button><button className="primary-btn" disabled={saving} onClick={() => save(templateKind === "receipt" ? "receipt" : `print_template_${templateKind}`, receipt)}><Save size={15} />{tr("Lưu mẫu", "Vorlage speichern")}</button></div></div><div className="receipt-preview-wrap"><span>{templateKind === "kitchen" ? tr("Phiếu Bếp / Bar", "Küche / Bar") : templateKind === "provisional" ? tr("Tạm tính", "Proforma") : tr("Hóa đơn thanh toán", "Rechnung")} · {receipt.paper_width_mm} mm</span><iframe title="Receipt preview" sandbox="" style={{ width: `${receipt.paper_width_mm * 3.2}px` }} srcDoc={receiptPreview(receipt, store)} /></div></div></>}
         {tab === "kitchen" && <><header><h2>{tr("Nhóm in bếp / bar", "Druckgruppen Küche / Bar")}</h2><p>{tr("Mỗi món sẽ được chuyển tới đúng trạm in.", "Jeder Artikel wird an die richtige Druckstation gesendet.")}</p></header><div className="kitchen-category-list">{kitchenCategories.map((category, index) => <div key={`${category.id}-${index}`}><input value={category.id} onChange={event => setKitchenCategories(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, id: event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_") } : item))} /><input value={category.label_vi} onChange={event => setKitchenCategories(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, label_vi: event.target.value } : item))} /><input value={category.label_de} onChange={event => setKitchenCategories(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, label_de: event.target.value } : item))} /><select value={category.printer_dest} onChange={event => setKitchenCategories(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, printer_dest: event.target.value } : item))}><option value="KITCHEN">KITCHEN</option><option value="BAR">BAR</option><option value="CASHIER">CASHIER</option></select><button onClick={() => setKitchenCategories(current => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={14} /></button></div>)}</div><div className="settings-inline-actions"><button className="secondary-btn" onClick={addKitchenCategory}><Plus size={14} />{tr("Thêm nhóm", "Gruppe hinzufügen")}</button><button className="primary-btn" disabled={saving} onClick={() => save("kitchen_categories", { items: kitchenCategories.map((item, index) => ({ ...item, sort_order: index })) })}><Save size={15} />{tr("Lưu nhóm bếp", "Druckgruppen speichern")}</button></div></>}
         {tab === "printers" && <><header><div className="printer-header-row"><div><h2>{tr("Máy in tại quán", "Lokale Drucker")}</h2><p>{tr("Quét máy in đã cài trên Windows hoặc nhập tên thiết bị thủ công.", "Installierte Windows-Drucker scannen oder den Gerätenamen manuell eingeben.")}</p></div><button className="secondary-btn" disabled={scanningPrinters} onClick={scanWindowsPrinters}><RefreshCw size={14} className={scanningPrinters ? "spin" : ""} />{scanningPrinters ? tr("Đang quét...", "Suche...") : tr("Quét máy in Windows", "Windows-Drucker scannen")}</button></div></header><div className="printer-create-row"><input placeholder={tr("Tên hiển thị", "Anzeigename")} value={newPrinter.name} onChange={event => setNewPrinter({ ...newPrinter, name: event.target.value })} />{windowsPrinters.length > 0 ? <select aria-label="Windows device name" value={newPrinter.device_name} onChange={event => { const selected = windowsPrinters.find(printer => printer.name === event.target.value); setNewPrinter(current => ({ ...current, device_name: event.target.value, name: current.name || selected?.display_name || event.target.value })); }}><option value="">{tr("Chọn máy in Windows", "Windows-Drucker wählen")}</option>{windowsPrinters.map(printer => <option key={printer.name} value={printer.name}>{printer.display_name}{printer.is_default ? tr(" (mặc định)", " (Standard)") : ""}</option>)}</select> : <input placeholder="Windows device name" value={newPrinter.device_name} onChange={event => setNewPrinter({ ...newPrinter, device_name: event.target.value })} />}<select value={newPrinter.station} onChange={event => setNewPrinter({ ...newPrinter, station: event.target.value })}><option value="CASHIER">CASHIER</option><option value="KITCHEN">KITCHEN</option><option value="BAR">BAR</option></select><select value={newPrinter.paper_width_mm} onChange={event => setNewPrinter({ ...newPrinter, paper_width_mm: Number(event.target.value) })}><option value={58}>58 mm</option><option value={80}>80 mm</option></select><button className="primary-btn" onClick={addPrinter}><Plus size={14} />{tr("Thêm", "Neu")}</button></div><div className="printer-list">{printers.map(row => <div key={row.id}><span><Printer size={16} /></span><p><b>{row.name}</b><small>{row.device_name} · {row.station} · {row.paper_width_mm}mm</small></p><button className={`printer-state ${row.is_active ? "online" : ""}`} onClick={() => togglePrinter(row)}>{row.is_active ? "ONLINE" : "OFF"}</button><button onClick={() => removePrinter(row.id)}><Trash2 size={14} /></button></div>)}</div><div className="print-jobs-head"><h3>{tr("Lệnh in gần đây", "Letzte Druckaufträge")}</h3><button className="secondary-btn" onClick={load}>{tr("Làm mới", "Aktualisieren")}</button></div><div className="print-job-list">{printJobs.map(job => <div key={job.id}><i className={job.status}>{job.status}</i><p><b>{job.job_type} · {job.station}</b><small>{new Date(job.created_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN")}{job.error_message ? ` · ${job.error_message}` : ""}</small></p>{job.status === "failed" && <button onClick={() => retryPrintJob(job)}>{tr("Thử lại", "Wiederholen")}</button>}</div>)}</div></>}
@@ -265,3 +373,15 @@ export default function SettingsPage() {
     </div>
   </AdminShell>;
 }
+        {tab === "buffet" && <><header><h2>{tr("Cấu hình giá buffet", "Buffetpreise konfigurieren")}</h2><p>{tr("Giá được chốt theo nhóm khách và khung giờ khi nhân viên mở bàn.", "Der Preis wird beim Öffnen des Tisches nach Gästegruppe und Zeitfenster festgeschrieben.")}</p></header>
+          <div className="buffet-config-section"><div className="buffet-config-title"><div><h3>{tr("Nhóm khách", "Gästegruppen")}</h3><p>{tr("Có thể thêm người già hoặc bất kỳ nhóm giá nào sau này.", "Weitere Preisgruppen können jederzeit ergänzt werden.")}</p></div><button className="secondary-btn" onClick={addBuffetGuestType}><Plus size={14} />{tr("Thêm nhóm", "Gruppe hinzufügen")}</button></div>
+            <div className="buffet-guest-list">{buffetGuestTypes.map((guestType, index) => <div key={guestType.id} className="buffet-config-row"><span className="buffet-order">{index + 1}</span><label><small>{tr("Tên tiếng Việt", "Vietnamesischer Name")}</small><input value={guestType.name_vi} placeholder={tr("Ví dụ: Người lớn", "z. B. Erwachsene")} onChange={event => setBuffetGuestTypes(current => current.map(item => item.id === guestType.id ? { ...item, name_vi: event.target.value } : item))} /></label><label><small>{tr("Tên tiếng Đức", "Deutscher Name")}</small><input value={guestType.name_de ?? ""} placeholder="Erwachsene" onChange={event => setBuffetGuestTypes(current => current.map(item => item.id === guestType.id ? { ...item, name_de: event.target.value } : item))} /></label><label className="buffet-active"><input type="checkbox" checked={guestType.is_active} onChange={event => setBuffetGuestTypes(current => current.map(item => item.id === guestType.id ? { ...item, is_active: event.target.checked } : item))} /><span>{tr("Đang dùng", "Aktiv")}</span></label><button className="icon-btn danger" title={tr("Xóa nhóm", "Gruppe löschen")} onClick={() => removeBuffetGuestType(guestType)}><Trash2 size={15} /></button></div>)}</div>
+          </div>
+          <div className="buffet-config-section"><div className="buffet-config-title"><div><h3>{tr("Khung giờ", "Zeitfenster")}</h3><p>{tr("Khung qua nửa đêm được hỗ trợ, ví dụ 18:00–06:00.", "Zeitfenster über Mitternacht, z. B. 18:00–06:00, werden unterstützt.")}</p></div><button className="secondary-btn" onClick={addBuffetTimeSlot}><Plus size={14} />{tr("Thêm khung giờ", "Zeitfenster hinzufügen")}</button></div>
+            <div className="buffet-slot-list">{buffetTimeSlots.map((slot, index) => <div key={slot.id} className="buffet-config-row buffet-slot-row"><span className="buffet-order">{index + 1}</span><label><small>{tr("Tên tiếng Việt", "Vietnamesischer Name")}</small><input value={slot.name_vi} placeholder={tr("Ví dụ: Buổi trưa", "z. B. Mittag")} onChange={event => setBuffetTimeSlots(current => current.map(item => item.id === slot.id ? { ...item, name_vi: event.target.value } : item))} /></label><label><small>{tr("Tên tiếng Đức", "Deutscher Name")}</small><input value={slot.name_de ?? ""} placeholder="Mittag" onChange={event => setBuffetTimeSlots(current => current.map(item => item.id === slot.id ? { ...item, name_de: event.target.value } : item))} /></label><label className="buffet-time"><small>{tr("Từ", "Von")}</small><input type="time" value={slot.start_time.slice(0, 5)} onChange={event => setBuffetTimeSlots(current => current.map(item => item.id === slot.id ? { ...item, start_time: event.target.value } : item))} /></label><label className="buffet-time"><small>{tr("Đến", "Bis")}</small><input type="time" value={slot.end_time.slice(0, 5)} onChange={event => setBuffetTimeSlots(current => current.map(item => item.id === slot.id ? { ...item, end_time: event.target.value } : item))} /></label><label className="buffet-active"><input type="checkbox" checked={slot.is_active} onChange={event => setBuffetTimeSlots(current => current.map(item => item.id === slot.id ? { ...item, is_active: event.target.checked } : item))} /><span>{tr("Đang dùng", "Aktiv")}</span></label><button className="icon-btn danger" title={tr("Xóa khung giờ", "Zeitfenster löschen")} onClick={() => removeBuffetTimeSlot(slot)}><Trash2 size={15} /></button></div>)}</div>
+          </div>
+          <div className="buffet-config-section"><div className="buffet-config-title"><div><h3>{tr("Bảng giá", "Preismatrix")}</h3><p>{tr("Mỗi ô là giá cho một người thuộc nhóm tương ứng trong khung giờ đó.", "Jedes Feld ist der Preis pro Person in der jeweiligen Gruppe und Zeit.")}</p></div></div>
+            <div className="buffet-price-wrap"><table className="buffet-price-table"><thead><tr><th>{tr("Nhóm khách", "Gästegruppe")}</th>{buffetTimeSlots.map(slot => <th key={slot.id}><b>{locale === "de" ? slot.name_de || slot.name_vi : slot.name_vi}</b><small>{slot.start_time.slice(0, 5)}–{slot.end_time.slice(0, 5)}</small></th>)}</tr></thead><tbody>{buffetGuestTypes.map(guestType => <tr key={guestType.id}><th>{locale === "de" ? guestType.name_de || guestType.name_vi : guestType.name_vi}</th>{buffetTimeSlots.map(slot => { const key = buffetPriceKey(guestType.id, slot.id); return <td key={slot.id}><label><input inputMode="decimal" aria-label={`${guestType.name_vi} · ${slot.name_vi}`} value={buffetPrices[key] ?? "0,00"} onChange={event => setBuffetPrices(current => ({ ...current, [key]: event.target.value }))} /><span>€</span></label></td>; })}</tr>)}</tbody></table></div>
+          </div>
+          <div className="buffet-save-bar"><span>{tr("Giá trên bàn đã mở luôn được giữ nguyên dù cấu hình thay đổi.", "Preise bereits geöffneter Tische bleiben bei Änderungen unverändert.")}</span><button className="primary-btn" disabled={saving} onClick={saveBuffetConfiguration}><Save size={15} />{saving ? tr("Đang lưu…", "Speichern…") : tr("Lưu cấu hình buffet", "Buffet speichern")}</button></div>
+        </>}
