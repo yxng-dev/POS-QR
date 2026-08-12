@@ -11,6 +11,7 @@ type InvoiceItem = {
   id: string;
   item_name: string;
   item_name_de: string | null;
+  item_type: string | null;
   quantity: number;
   unit_price: number;
   original_unit_price: number | null;
@@ -78,6 +79,10 @@ export default function HistoryPage() {
     );
   }, [invoices, query]);
   const revenue = filtered.filter(invoice => !invoice.voided_at).reduce((sum, invoice) => sum + invoice.total, 0);
+  const selectedFoodQuantity = selected?.invoice_items.reduce(
+    (sum, item) => sum + (!["DRINK", "BUFFET"].includes(item.item_type ?? "") ? item.quantity : 0),
+    0,
+  ) ?? 0;
 
   async function reprint(invoice: Invoice) {
     const { error } = await supabase.rpc("queue_invoice_print", { p_invoice_id: invoice.id, p_reprint: true });
@@ -156,6 +161,7 @@ export default function HistoryPage() {
           {selected.voided_at && <p className="invoice-void-notice"><Ban size={16} />{tr("Hóa đơn đã hủy", "Rechnung storniert")} · {selected.void_reason}</p>}
           <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{item.item_discount_percent > 0 && <del>{money(item.original_unit_price ?? item.unit_price)}</del>}{money(item.unit_price)}{item.item_discount_percent > 0 && <em>−{item.item_discount_percent}%</em>}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
           <div className="invoice-calculation">
+            <span>{tr("Tổng số món ăn", "Speisen gesamt")}<b>{selectedFoodQuantity}</b></span>
             <span>{tr("Tạm tính", "Zwischensumme")}<b>{money(selected.subtotal)}</b></span>
             <span>{tr("Giảm giá", "Rabatt")} ({selected.discount_percent}%)<b>− {money(selected.discount_amount)}</b></span>
             <strong>{tr("Tổng thanh toán", "Gesamt")}<b>{money(selected.total)}</b></strong>
