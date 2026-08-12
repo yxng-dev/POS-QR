@@ -655,8 +655,8 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setSavingId("table-action");
     let error: { message: string } | null = null;
     const selectedItems = selectedOrder.order_items
-      .map(item => ({ item, quantity: Math.min(item.quantity, Math.max(0, tableSplitQuantities[item.id] ?? 0)) }))
       .filter(item => item.custom_item_type !== "BUFFET")
+      .map(item => ({ item, quantity: Math.min(item.quantity, Math.max(0, tableSplitQuantities[item.id] ?? 0)) }))
       .filter(entry => entry.quantity > 0);
     if (!selectedItems.length) {
       setSavingId(null);
