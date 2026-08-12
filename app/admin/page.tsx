@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { FolderCog, ImageUp, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { z } from "zod";
 import { AdminShell } from "@/components/admin-shell";
@@ -50,6 +50,8 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(0);
   const [type, setType] = useState("ALL");
   const [categoryModal, setCategoryModal] = useState(false);
   const [categoryEditing, setCategoryEditing] = useState<Category | null>(null);
@@ -83,6 +85,45 @@ export default function AdminPage() {
     return items.filter(item => (type === "ALL" || item.item_type === type) &&
       (!normalized || item.name.toLowerCase().includes(normalized) || (item.name_de || "").toLowerCase().includes(normalized)));
   }, [items, query, type]);
+  const searchSuggestions = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase(locale);
+    if (!normalized) return [];
+    return items
+      .filter(item => (type === "ALL" || item.item_type === type) &&
+        (item.name.toLocaleLowerCase(locale).includes(normalized) || (item.name_de || "").toLocaleLowerCase(locale).includes(normalized)))
+      .sort((left, right) => {
+        const leftName = (locale === "de" && left.name_de ? left.name_de : left.name).toLocaleLowerCase(locale);
+        const rightName = (locale === "de" && right.name_de ? right.name_de : right.name).toLocaleLowerCase(locale);
+        return Number(rightName.startsWith(normalized)) - Number(leftName.startsWith(normalized));
+      })
+      .slice(0, 7);
+  }, [items, locale, query, type]);
+
+  function chooseSearchSuggestion(item: MenuItem) {
+    setQuery(locale === "de" && item.name_de ? item.name_de : item.name);
+    setSearchOpen(false);
+    setActiveSuggestion(0);
+  }
+
+  function handleSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      setSearchOpen(false);
+      return;
+    }
+    if (!searchSuggestions.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setSearchOpen(true);
+      setActiveSuggestion(current => Math.min(current + 1, searchSuggestions.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setSearchOpen(true);
+      setActiveSuggestion(current => Math.max(current - 1, 0));
+    } else if (event.key === "Enter" && searchOpen) {
+      event.preventDefault();
+      chooseSearchSuggestion(searchSuggestions[activeSuggestion] ?? searchSuggestions[0]);
+    }
+  }
 
   function open(item?: MenuItem) {
     setEditing(item ?? null);
@@ -218,7 +259,21 @@ export default function AdminPage() {
 
   return <AdminShell active="/admin"><div className="menu-admin-page">
     <div className="admin-head"><div><p className="section-kicker">Menu management</p><h1 className="page-title">{tr("Món ăn & đồ uống.", "Speisen & Getränke.")}</h1><p className="muted">{items.length} {tr("món trong", "Gerichte in")} {categories.length} {tr("danh mục", "Kategorien")}</p></div><div className="admin-head-actions"><button className="secondary-btn" onClick={() => openCategory()}><FolderCog size={16} />{tr("Danh mục", "Kategorien")}</button><button className="primary-btn" onClick={() => open()}><Plus size={16} />{tr("Thêm món", "Gericht hinzufügen")}</button></div></div>
-    <div className="menu-admin-tools"><label><Search size={15} /><input placeholder={tr("Tìm tên món…", "Gericht suchen…")} value={query} onChange={event => setQuery(event.target.value)} /></label><div>{["ALL", "COMBO", "FOOD", "DRINK"].map(value => <button className={type === value ? "active" : ""} key={value} onClick={() => setType(value)}>{typeLabel(value)}</button>)}</div></div>
+    <div className="menu-admin-tools">
+      <div className="menu-search-autocomplete" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false); }}>
+        <label><Search size={15} /><input role="combobox" aria-autocomplete="list" aria-expanded={searchOpen && searchSuggestions.length > 0} aria-controls="menu-search-suggestions" aria-activedescendant={searchOpen && searchSuggestions.length ? `menu-suggestion-${searchSuggestions[activeSuggestion]?.id}` : undefined} placeholder={tr("Tìm tên món…", "Gericht suchen…")} value={query} onFocus={() => query.trim() && setSearchOpen(true)} onKeyDown={handleSearchKeyDown} onChange={event => { setQuery(event.target.value); setSearchOpen(true); setActiveSuggestion(0); }} /></label>
+        {searchOpen && searchSuggestions.length > 0 && <div className="menu-search-suggestions" id="menu-search-suggestions" role="listbox">{searchSuggestions.map((item, index) => {
+          const primaryName = locale === "de" && item.name_de ? item.name_de : item.name;
+          const secondaryName = locale === "de" ? item.name : item.name_de;
+          return <button className={index === activeSuggestion ? "active" : ""} id={`menu-suggestion-${item.id}`} role="option" aria-selected={index === activeSuggestion} type="button" key={item.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseSearchSuggestion(item)}>
+            <span className="menu-search-suggestion-thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} />
+            <span><b>{primaryName}</b>{secondaryName && <small>{secondaryName}</small>}</span>
+            <em>{typeLabel(item.item_type ?? "FOOD")}</em>
+          </button>;
+        })}</div>}
+      </div>
+      <div className="menu-type-filters">{["ALL", "COMBO", "FOOD", "DRINK"].map(value => <button className={type === value ? "active" : ""} key={value} onClick={() => { setType(value); setSearchOpen(Boolean(query.trim())); setActiveSuggestion(0); }}>{typeLabel(value)}</button>)}</div>
+    </div>
     {error && <p className="order-note">{error}</p>}
     <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>{tr("Loại món", "Artikeltyp")}</th><th>{tr("Nhóm menu", "Menügruppe")}</th><th>{tr("Giá buffet", "Buffetpreis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td className="menu-item-main"><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td className="menu-item-type" data-label={tr("Loại", "Typ")}><b>{typeLabel(item.item_type ?? "FOOD")}</b></td><td className="menu-item-category" data-label={tr("Nhóm", "Gruppe")}>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td className="menu-item-price" data-label={tr("Buffet", "Buffet")}><strong>{item.included_in_buffet !== false ? tr("Đã bao gồm", "Inklusive") : `+${money(item.extra_price ?? 0)}`}</strong></td><td className="menu-item-status"><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td className="menu-item-actions"><div className="nav-actions"><button className="icon-btn" aria-label={tr("Sửa món", "Gericht bearbeiten")} onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" aria-label={tr("Xóa món", "Gericht löschen")} onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
     {modal && <div className="modal-backdrop" onClick={() => setModal(false)}><div className="modal menu-edit-modal" onClick={event => event.stopPropagation()}><div className="drawer-head"><h2>{editing ? tr("Chỉnh sửa món", "Gericht bearbeiten") : tr("Thêm món", "Gericht hinzufügen")}</h2><button className="icon-btn" onClick={() => setModal(false)}><X size={17} /></button></div><div className="form-grid">
