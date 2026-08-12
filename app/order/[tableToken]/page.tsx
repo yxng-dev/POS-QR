@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
+import { ArrowRight, Check, FileX2, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
@@ -243,6 +243,24 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
 
   const tableNumber = useMemo(() => guestTableNumber ?? (tableToken.startsWith("demo") ? tableToken.match(/\d+/)?.[0] ?? "01" : "--"), [guestTableNumber, tableToken]);
 
+  if (guestStateReady && guestState === "not_open") {
+    return (
+      <main className="guest-unavailable-page">
+        <section className="guest-unavailable-content" role="status" aria-live="polite">
+          <FileX2 aria-hidden="true" />
+          <h1>{locale === "vi" ? "Không thể gọi món lúc này" : "Bestellung derzeit nicht möglich"}</h1>
+          <p>
+            {locale === "vi"
+              ? `Bàn ${tableNumber} chưa được nhân viên mở. Vui lòng liên hệ nhân viên để mở bàn và nhập số lượng khách.`
+              : `Tisch ${tableNumber} wurde vom Personal noch nicht geöffnet. Bitte wenden Sie sich an das Personal.`}
+          </p>
+          <code>TABLE_NOT_OPEN</code>
+          <small><span aria-hidden="true" />{locale === "vi" ? "Trang sẽ tự động cập nhật khi bàn được mở." : "Die Seite aktualisiert sich automatisch, sobald der Tisch geöffnet wurde."}</small>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="app-shell">
       <nav className="app-nav">
@@ -335,7 +353,6 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       {toast && <div className="toast">{toast}</div>}
       {!guestStateReady && !tableToken.startsWith("demo") && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Đang kiểm tra bàn" : "Tisch wird geprüft"}</h2><p>{locale === "vi" ? "Vui lòng chờ trong giây lát…" : "Bitte einen Moment warten…"}</p></div></div>}
       {guestState === "stale_session" && <div className="guest-session-closed"><div><X size={34} /><h2>{locale === "vi" ? "Phiên gọi món đã thay đổi" : "Die Tischsitzung wurde geändert"}</h2><p>{locale === "vi" ? "Phiên cũ đã kết thúc. Vui lòng quét lại mã QR trên bàn để bắt đầu lượt mới." : "Die vorherige Sitzung ist beendet. Bitte scannen Sie den QR-Code am Tisch erneut."}</p><button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu phiên mới" : "Neue Sitzung starten"}</button></div></div>}
-      {guestState === "not_open" && <div className="guest-session-closed"><div><Utensils size={34} /><h2>{locale === "vi" ? "Bàn chưa được mở" : "Tisch ist noch geschlossen"}</h2><p>{locale === "vi" ? "Vui lòng nhờ nhân viên mở bàn và nhập số lượng khách trước khi gọi món." : "Bitte lassen Sie den Tisch zuerst vom Personal öffnen."}</p></div></div>}
       {guestState === "ordering_locked" && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã hết thời gian gọi món" : "Bestellzeit beendet"}</h2><p>{locale === "vi" ? "Phiên bàn vẫn giữ nguyên để thanh toán, nhưng không thể gọi thêm món." : "Die Sitzung bleibt zur Zahlung offen, weitere Bestellungen sind gesperrt."}</p></div></div>}
       {["payment_pending", "paying"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đang thanh toán" : "Zahlung läuft"}</h2><p>{locale === "vi" ? "Bàn đang được thanh toán. Bạn không thể gọi thêm món." : "Der Tisch wird gerade bezahlt. Weitere Bestellungen sind gesperrt."}</p></div></div>}
       {["cleaning", "paid"].includes(guestState) && <div className="guest-session-closed"><div><Check size={34} /><h2>{locale === "vi" ? "Đã thanh toán" : "Bezahlt"}</h2><p>{guestTableStatus === "available" ? (locale === "vi" ? "Bàn đã sẵn sàng. Bạn có thể bắt đầu một lượt gọi món hoàn toàn mới." : "Der Tisch ist bereit. Sie können eine neue Bestellung beginnen.") : (locale === "vi" ? "Cảm ơn quý khách. Vui lòng chờ nhân viên chuẩn bị lại bàn nếu muốn gọi lượt mới." : "Vielen Dank. Bitte warten Sie, bis der Tisch wieder freigegeben wurde.")}</p>{guestTableStatus === "available" && <button className="guest-new-visit" onClick={startNewVisit}>{locale === "vi" ? "Bắt đầu lượt gọi món mới" : "Neue Bestellung beginnen"}</button>}</div></div>}
