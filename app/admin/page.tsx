@@ -28,6 +28,13 @@ type FormState = {
 };
 const blank: FormState = { name: "", name_de: "", price: "0,00", category_id: "", description: "", description_de: "", item_type: "FOOD", image_url: "", included_in_buffet: true, extra_price: "0,00" };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
+const parseEuroInput = (value: string) => {
+  const normalized = value.trim().replace(/\s|€/g, "");
+  if (!normalized) return Number.NaN;
+  const decimalSeparator = normalized.lastIndexOf(",") > normalized.lastIndexOf(".") ? "," : ".";
+  const thousandsSeparator = decimalSeparator === "," ? /\./g : /,/g;
+  return Number(normalized.replace(thousandsSeparator, "").replace(decimalSeparator, "."));
+};
 
 export default function AdminPage() {
   const { locale } = useI18n();
@@ -90,14 +97,55 @@ export default function AdminPage() {
   }
 
   async function save() {
-    const euroPrice = Number(form.price.trim().replace(",", "."));
-    const extraPrice = Number(form.extra_price.trim().replace(",", "."));
+    const euroPrice = parseEuroInput(form.price);
+    const extraPrice = parseEuroInput(form.extra_price);
+    const categoryId = form.category_id || categories[0]?.id || "";
+    if (form.name.trim().length < 2) {
+      setError(tr("Tên món cần ít nhất 2 ký tự.", "Der Gerichtname benötigt mindestens 2 Zeichen."));
+      return;
+    }
+    if (!categoryId) {
+      setError(tr("Vui lòng chọn nhóm hiển thị trên menu.", "Bitte eine Menügruppe auswählen."));
+      return;
+    }
+    if (!Number.isFinite(euroPrice) || euroPrice < 0) {
+      setError(tr("Giá gốc không hợp lệ. Ví dụ: 7,26 hoặc 7.26.", "Der Referenzpreis ist ungültig, z. B. 7,26 oder 7.26."));
+      return;
+    }
+    if (form.image_url.trim()) {
+      try {
+        const imageUrl = new URL(form.image_url.trim());
+        if (!["http:", "https:"].includes(imageUrl.protocol)) throw new Error("Unsupported image URL protocol");
+      } catch {
+        setError(tr("Image URL chưa đúng định dạng. Hãy để trống hoặc nhập liên kết bắt đầu bằng http:// hay https://.", "Die Bild-URL ist ungültig. Leer lassen oder mit http:// bzw. https:// beginnen."));
+        return;
+      }
+    }
     if (!form.included_in_buffet && (!Number.isFinite(extraPrice) || extraPrice <= 0)) {
       setError(tr("Món phụ thu cần có giá lớn hơn 0 €.", "Ein Zuschlag muss größer als 0 € sein."));
       return;
     }
-    const parsed = schema.safeParse({ ...form, price: Math.round(euroPrice * 100), extra_price: Math.round(extraPrice * 100) });
-    if (!parsed.success) { setError(tr("Vui lòng kiểm tra đầy đủ thông tin món.", "Bitte alle Angaben prüfen.")); return; }
+    const parsed = schema.safeParse({
+      ...form,
+      category_id: categoryId,
+      image_url: form.image_url.trim(),
+      price: Math.round(euroPrice * 100),
+      extra_price: form.included_in_buffet ? 0 : Math.round(extraPrice * 100),
+    });
+    if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path[0];
+      const labels: Record<string, string> = {
+        category_id: tr("nhóm menu", "Menügruppe"),
+        description: tr("mô tả tiếng Việt", "vietnamesische Beschreibung"),
+        description_de: tr("mô tả tiếng Đức", "deutsche Beschreibung"),
+        image_url: "Image URL",
+        name: tr("tên món", "Gerichtname"),
+        name_de: tr("tên tiếng Đức", "deutscher Name"),
+        price: tr("giá gốc", "Referenzpreis"),
+      };
+      setError(tr(`Thông tin ${labels[String(field)] ?? "món"} chưa hợp lệ.`, `Die Angabe „${labels[String(field)] ?? "Gericht"}“ ist ungültig.`));
+      return;
+    }
     const payload = {
       ...parsed.data, name_de: parsed.data.name_de || null,
       description: parsed.data.description || null, description_de: parsed.data.description_de || null,
@@ -174,7 +222,7 @@ export default function AdminPage() {
     <div className="table-shell"><table className="data-table"><thead><tr><th>{tr("Món", "Gericht")}</th><th>{tr("Loại món", "Artikeltyp")}</th><th>{tr("Nhóm menu", "Menügruppe")}</th><th>{tr("Giá buffet", "Buffetpreis")}</th><th>{tr("Trạng thái", "Status")}</th><th /></tr></thead><tbody>{filtered.map(item => <tr key={item.id}><td className="menu-item-main"><div className="item-cell"><div className="thumb" style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined} /><div><strong>{locale === "de" && item.name_de ? item.name_de : item.name}</strong><div className="muted">{item.name_de && locale !== "de" ? item.name_de : item.description?.slice(0, 45)}</div></div></div></td><td className="menu-item-type" data-label={tr("Loại", "Typ")}><b>{typeLabel(item.item_type ?? "FOOD")}</b></td><td className="menu-item-category" data-label={tr("Nhóm", "Gruppe")}>{categories.find(category => category.id === item.category_id)?.name ?? "—"}</td><td className="menu-item-price" data-label={tr("Buffet", "Buffet")}><strong>{item.included_in_buffet !== false ? tr("Đã bao gồm", "Inklusive") : `+${money(item.extra_price ?? 0)}`}</strong></td><td className="menu-item-status"><button className={`availability ${!item.is_available ? "unavailable" : ""}`} onClick={() => toggle(item)}>{item.is_available ? tr("Đang bán", "Aktiv") : tr("Tạm hết", "Inaktiv")}</button></td><td className="menu-item-actions"><div className="nav-actions"><button className="icon-btn" aria-label={tr("Sửa món", "Gericht bearbeiten")} onClick={() => open(item)}><Pencil size={14} /></button><button className="icon-btn danger" aria-label={tr("Xóa món", "Gericht löschen")} onClick={() => remove(item)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div>
     {modal && <div className="modal-backdrop" onClick={() => setModal(false)}><div className="modal menu-edit-modal" onClick={event => event.stopPropagation()}><div className="drawer-head"><h2>{editing ? tr("Chỉnh sửa món", "Gericht bearbeiten") : tr("Thêm món", "Gericht hinzufügen")}</h2><button className="icon-btn" onClick={() => setModal(false)}><X size={17} /></button></div><div className="form-grid">
       <label className="form-group">Tên món (VI)<input className="form-input" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} /></label><label className="form-group">Name (DE)<input className="form-input" value={form.name_de} onChange={event => setForm({ ...form, name_de: event.target.value })} /></label>
-      <label className="form-group">{tr("Giá gốc tham khảo (EUR)", "Referenzpreis (EUR)")}<input className="form-input" inputMode="decimal" placeholder="0,00" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /><small>{tr("Không dùng để tính bill buffet.", "Wird nicht für die Buffetabrechnung verwendet.")}</small></label><label className="form-group">{tr("Nhóm hiển thị trên menu", "Menügruppe")}<select className="form-input" value={form.category_id} onChange={event => setForm({ ...form, category_id: event.target.value })}>{categories.map(category => <option value={category.id} key={category.id}>{locale === "de" ? category.name_de ?? category.name : category.name}</option>)}</select><small>{tr("Dùng để tạo các tab trên menu khách và POS.", "Erzeugt die Tabs im Gastmenü und POS.")}</small></label>
+      <label className="form-group">{tr("Giá gốc tham khảo (EUR)", "Referenzpreis (EUR)")}<input className="form-input" inputMode="decimal" placeholder="0,00" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /><small>{tr("Không dùng để tính bill buffet.", "Wird nicht für die Buffetabrechnung verwendet.")}</small></label><label className="form-group">{tr("Nhóm hiển thị trên menu", "Menügruppe")}<select className="form-input" value={form.category_id || categories[0]?.id || ""} onChange={event => setForm({ ...form, category_id: event.target.value })}>{categories.map(category => <option value={category.id} key={category.id}>{locale === "de" ? category.name_de ?? category.name : category.name}</option>)}</select><small>{tr("Dùng để tạo các tab trên menu khách và POS.", "Erzeugt die Tabs im Gastmenü und POS.")}</small></label>
       <label className="form-group buffet-toggle"><span><input type="checkbox" checked={form.included_in_buffet} onChange={event => setForm({ ...form, included_in_buffet: event.target.checked, extra_price: event.target.checked ? "0,00" : form.extra_price })} /> {tr("Đã bao gồm trong buffet", "Im Buffet enthalten")}</span><small>{tr("Món thường sẽ không hiển thị giá và không cộng thêm vào bill.", "Normale Artikel werden nicht zusätzlich berechnet.")}</small></label>
       {!form.included_in_buffet && <label className="form-group">{tr("Giá phụ thu mỗi phần (EUR)", "Aufpreis pro Portion (EUR)")}<input className="form-input" inputMode="decimal" placeholder="3,00" value={form.extra_price} onChange={event => setForm({ ...form, extra_price: event.target.value })} /><small>{tr("Ví dụ Salmon Sashimi +3,00 €.", "Zum Beispiel Salmon Sashimi +3,00 €.")}</small></label>}
       <label className="form-group">{tr("Loại món", "Artikeltyp")}<select className="form-input" value={form.item_type} onChange={event => setForm({ ...form, item_type: event.target.value as FormState["item_type"] })}><option value="FOOD">{typeLabel("FOOD")}</option><option value="COMBO">{typeLabel("COMBO")}</option><option value="DRINK">{typeLabel("DRINK")}</option></select><small>{tr("Dùng để phân loại đồ ăn, combo và đồ uống; không tạo tab menu mới.", "Klassifiziert Speisen, Combos und Getränke; erzeugt keinen Menü-Tab.")}</small></label>
