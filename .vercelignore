@@ -1,0 +1,13 @@
+.next
+node_modules
+bridge/dist
+bridge/node_modules
+coverage
+dist
+outputs
+work
+tmp
+output
+supabase/.temp
+.env*
+*.log

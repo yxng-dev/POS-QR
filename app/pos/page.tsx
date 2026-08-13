@@ -46,20 +46,12 @@ type PosOrder = {
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 type BuffetGuestType = { id: string; name_vi: string; name_de: string | null; sort_order: number; is_active: boolean };
 type BuffetTimeSlot = { id: string; name_vi: string; name_de: string | null; start_time: string; end_time: string; sort_order: number; is_active: boolean };
+type CurrentBuffetTimeSlot = BuffetTimeSlot & { restaurant_timezone: string; restaurant_time: string };
 type BuffetPriceRow = { guest_type_id: string; time_slot_id: string; price: number };
 
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 const buffetPriceKey = (guestTypeId: string, timeSlotId: string) => `${guestTypeId}:${timeSlotId}`;
-const timeMinutes = (value: string) => {
-  const [hours, minutes] = value.slice(0, 5).split(":").map(Number);
-  return hours * 60 + minutes;
-};
-const slotIncludesMinute = (slot: BuffetTimeSlot, minute: number) => {
-  const start = timeMinutes(slot.start_time);
-  const end = timeMinutes(slot.end_time);
-  return start < end ? minute >= start && minute < end : minute >= start || minute < end;
-};
 
 export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const router = useRouter();
@@ -67,7 +59,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const { staff, signOut, cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const cachedOperations = cache.get("pos:operations") as { tables: TableRow[]; orders: PosOrder[] } | undefined;
-  const cachedCatalog = cache.get("pos:catalog") as { categories: Category[]; menu: MenuItem[]; buffetGuestTypes?: BuffetGuestType[]; buffetTimeSlots?: BuffetTimeSlot[]; buffetPrices?: BuffetPriceRow[] } | undefined;
+  const cachedCatalog = cache.get("pos:catalog") as { categories: Category[]; menu: MenuItem[]; buffetGuestTypes?: BuffetGuestType[]; buffetTimeSlots?: BuffetTimeSlot[]; buffetPrices?: BuffetPriceRow[]; automaticTimeSlot?: CurrentBuffetTimeSlot | null } | undefined;
   const [tables, setTables] = useState<TableRow[]>(cachedOperations?.tables ?? []);
   const [orders, setOrders] = useState<PosOrder[]>(cachedOperations?.orders ?? []);
   const [operationsReady, setOperationsReady] = useState(false);
@@ -106,6 +98,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const [buffetGuestTypes, setBuffetGuestTypes] = useState<BuffetGuestType[]>(cachedCatalog?.buffetGuestTypes ?? []);
   const [buffetTimeSlots, setBuffetTimeSlots] = useState<BuffetTimeSlot[]>(cachedCatalog?.buffetTimeSlots ?? []);
   const [buffetPrices, setBuffetPrices] = useState<BuffetPriceRow[]>(cachedCatalog?.buffetPrices ?? []);
+  const [automaticTimeSlot, setAutomaticTimeSlot] = useState<CurrentBuffetTimeSlot | null>(cachedCatalog?.automaticTimeSlot ?? null);
 
   const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -152,7 +145,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   }, [cache, floorOnly, selectTable]);
 
   const loadCatalog = useCallback(async () => {
-    const [categoryResult, menuResult, kitchenResult, guestTypeResult, timeSlotResult, buffetPriceResult] = await Promise.all([
+    const [categoryResult, menuResult, kitchenResult, guestTypeResult, timeSlotResult, buffetPriceResult, automaticTimeSlotResult] = await Promise.all([
       supabase.from("categories").select("*").order("sort_order"),
       supabase.from("menu_items")
         .select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price")
@@ -162,23 +155,32 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       supabase.from("buffet_guest_types").select("id,name_vi,name_de,sort_order,is_active").eq("is_active", true).order("sort_order"),
       supabase.from("buffet_time_slots").select("id,name_vi,name_de,start_time,end_time,sort_order,is_active").eq("is_active", true).order("sort_order"),
       supabase.from("buffet_prices").select("guest_type_id,time_slot_id,price"),
+      supabase.rpc("get_current_buffet_time_slot").maybeSingle(),
     ]);
     const categoryRows = (categoryResult.data ?? []) as Category[];
     const menuRows = (menuResult.data ?? []) as MenuItem[];
     const guestTypeRows = (guestTypeResult.data ?? []) as BuffetGuestType[];
     const timeSlotRows = (timeSlotResult.data ?? []) as BuffetTimeSlot[];
     const priceRows = (buffetPriceResult.data ?? []) as BuffetPriceRow[];
+    const currentAutomaticTimeSlot = automaticTimeSlotResult.data as CurrentBuffetTimeSlot | null;
     setCategories(categoryRows);
     setMenu(menuRows);
     setBuffetGuestTypes(guestTypeRows);
     setBuffetTimeSlots(timeSlotRows);
     setBuffetPrices(priceRows);
+    if (!automaticTimeSlotResult.error) setAutomaticTimeSlot(currentAutomaticTimeSlot);
     const configuredKitchen = (kitchenResult.data?.value as { items?: KitchenCategory[] } | null)?.items;
     if (configuredKitchen?.length) {
       setKitchenCategories([...configuredKitchen].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)));
     }
-    cache.set("pos:catalog", { categories: categoryRows, menu: menuRows, buffetGuestTypes: guestTypeRows, buffetTimeSlots: timeSlotRows, buffetPrices: priceRows });
+    const previousAutomaticTimeSlot = (cache.get("pos:catalog") as { automaticTimeSlot?: CurrentBuffetTimeSlot | null } | undefined)?.automaticTimeSlot ?? null;
+    cache.set("pos:catalog", { categories: categoryRows, menu: menuRows, buffetGuestTypes: guestTypeRows, buffetTimeSlots: timeSlotRows, buffetPrices: priceRows, automaticTimeSlot: automaticTimeSlotResult.error ? previousAutomaticTimeSlot : currentAutomaticTimeSlot });
   }, [cache]);
+
+  const loadAutomaticTimeSlot = useCallback(async () => {
+    const { data, error } = await supabase.rpc("get_current_buffet_time_slot").maybeSingle();
+    if (!error) setAutomaticTimeSlot(data as CurrentBuffetTimeSlot | null);
+  }, []);
 
   const scheduleOperationsRefresh = useCallback(() => {
     if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
@@ -214,6 +216,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "buffet_guest_types" }, scheduleCatalogRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "buffet_time_slots" }, scheduleCatalogRefresh)
       .on("postgres_changes", { event: "*", schema: "public", table: "buffet_prices" }, scheduleCatalogRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_settings", filter: "key=eq.store_profile" }, scheduleCatalogRefresh)
       .subscribe(status => {
         if (status === "SUBSCRIBED") scheduleOperationsRefresh();
       });
@@ -232,6 +235,19 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       supabase.removeChannel(channel);
     };
   }, [scheduleCatalogRefresh, scheduleOperationsRefresh]);
+  useEffect(() => {
+    const refreshAutomaticTimeSlot = () => {
+      if (document.visibilityState === "visible") void loadAutomaticTimeSlot();
+    };
+    const timer = window.setInterval(refreshAutomaticTimeSlot, 60_000);
+    window.addEventListener("focus", refreshAutomaticTimeSlot);
+    document.addEventListener("visibilitychange", refreshAutomaticTimeSlot);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshAutomaticTimeSlot);
+      document.removeEventListener("visibilitychange", refreshAutomaticTimeSlot);
+    };
+  }, [loadAutomaticTimeSlot]);
 
   const selectedTable = tables.find(table => table.id === selectedTableId) ?? null;
   const selectedOrder = orders.find(order => order.table_id === selectedTableId) ?? null;
@@ -253,8 +269,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     : item.price, [isBuffetSession]);
   const buffetPriceMap = useMemo(() => new Map(buffetPrices.map(row => [buffetPriceKey(row.guest_type_id, row.time_slot_id), row.price])), [buffetPrices]);
   const openingGuestTotal = buffetGuestTypes.reduce((sum, guestType) => sum + (openingGuestCounts[guestType.id] ?? 0), 0);
-  const currentMinute = new Date().getHours() * 60 + new Date().getMinutes();
-  const automaticTimeSlot = buffetTimeSlots.find(slot => slotIncludesMinute(slot, currentMinute)) ?? null;
   const openingTimeSlot = buffetTimeSlots.find(slot => slot.id === openingTimeSlotId) ?? automaticTimeSlot;
   const openingBuffetTotal = openingTimeSlot ? buffetGuestTypes.reduce((sum, guestType) =>
     sum + (openingGuestCounts[guestType.id] ?? 0) * (buffetPriceMap.get(buffetPriceKey(guestType.id, openingTimeSlot.id)) ?? 0), 0) : 0;
@@ -415,6 +429,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
 
   function handleTableClick(table: TableRow, occupied: boolean) {
     if (occupied || table.status !== "available") { selectTable(table.id); return; }
+    void loadAutomaticTimeSlot();
     setOpeningGuestCounts(Object.fromEntries(buffetGuestTypes.map((guestType, index) => [guestType.id, index === 0 ? 1 : 0])));
     setOpeningTimeSlotId("");
     setMessage("");
@@ -765,7 +780,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           <section className="pos-checkout-modal pos-open-table-modal" onClick={event => event.stopPropagation()}>
             <header><div><p>TABLE SESSION</p><h2>{tr("Mở bàn", "Tisch öffnen")} {openingTable.label || openingTable.number}</h2></div><button onClick={() => setOpeningTable(null)}><X size={18} /></button></header>
             {!buffetGuestTypes.length || !buffetTimeSlots.length ? <div className="open-table-config-missing"><b>{tr("Chưa có cấu hình buffet", "Buffet noch nicht konfiguriert")}</b><span>{tr("Vào Cấu hình → Giá buffet để thêm nhóm khách, khung giờ và bảng giá.", "Unter Einstellungen → Buffetpreise Gruppen, Zeitfenster und Preise anlegen.")}</span></div> : <>
-              <label className="pos-open-time-slot"><span>{tr("Khung giá", "Preiszeitfenster")}</span><select value={openingTimeSlotId} onChange={event => setOpeningTimeSlotId(event.target.value)}><option value="">{tr("Tự động theo giờ quán", "Automatisch nach Restaurantzeit")}{automaticTimeSlot ? ` · ${locale === "de" ? automaticTimeSlot.name_de || automaticTimeSlot.name_vi : automaticTimeSlot.name_vi}` : ""}</option>{buffetTimeSlots.map(slot => <option value={slot.id} key={slot.id}>{locale === "de" ? slot.name_de || slot.name_vi : slot.name_vi} · {slot.start_time.slice(0, 5)}–{slot.end_time.slice(0, 5)}</option>)}</select></label>
+              <label className="pos-open-time-slot"><span>{tr("Khung giá", "Preiszeitfenster")}</span><select value={openingTimeSlotId} onChange={event => setOpeningTimeSlotId(event.target.value)}><option value="">{tr("Tự động theo giờ quán", "Automatisch nach Restaurantzeit")}{automaticTimeSlot ? ` · ${locale === "de" ? automaticTimeSlot.name_de || automaticTimeSlot.name_vi : automaticTimeSlot.name_vi}` : ` · ${tr("đang đồng bộ…", "wird synchronisiert…")}`}</option>{buffetTimeSlots.map(slot => <option value={slot.id} key={slot.id}>{locale === "de" ? slot.name_de || slot.name_vi : slot.name_vi} · {slot.start_time.slice(0, 5)}–{slot.end_time.slice(0, 5)}</option>)}</select></label>
               <div className="pos-open-guest-list">{buffetGuestTypes.map(guestType => {
                 const count = openingGuestCounts[guestType.id] ?? 0;
                 const price = openingTimeSlot ? buffetPriceMap.get(buffetPriceKey(guestType.id, openingTimeSlot.id)) : null;
@@ -775,7 +790,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               <div className="open-table-policy"><b>{openingGuestTotal * 5} {tr("món / vòng", "Artikel / Runde")}</b><span>{tr("Mỗi người 5 món · vòng mới sau 10 phút · gọi món trong 120 phút", "5 Artikel pro Gast · neue Runde nach 10 Minuten · 120 Minuten Bestellzeit")}</span></div>
             </>}
             {message && <p className="form-error">{message}</p>}
-            <button className="primary-btn full" disabled={openingBusy || !openingGuestTotal || !buffetGuestTypes.length || !buffetTimeSlots.length} onClick={openTableForGuests}>{openingBusy ? tr("Đang mở…", "Wird geöffnet…") : tr("Xác nhận mở bàn", "Tisch öffnen")}</button>
+            <button className="primary-btn full" disabled={openingBusy || !openingGuestTotal || !buffetGuestTypes.length || !buffetTimeSlots.length || !openingTimeSlot} onClick={openTableForGuests}>{openingBusy ? tr("Đang mở…", "Wird geöffnet…") : tr("Xác nhận mở bàn", "Tisch öffnen")}</button>
           </section>
         </div>}
       </main>
