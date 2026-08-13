@@ -53,16 +53,18 @@ export function PushNotificationSettings() {
   useEffect(() => {
     let active = true;
     async function inspect() {
-      const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-      if (!supported) { if (active) setState("unsupported"); return; }
       const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as NavigatorWithStandalone).standalone === true;
-      if (isIOS && !standalone) { if (active) setState("needs_install"); }
+      // iOS only exposes the Web Push APIs after the site is launched from the Home Screen.
+      // Check this before feature detection so Safari/Chrome shows installation guidance
+      // instead of incorrectly reporting that notifications are unsupported.
+      if (isIOS && !standalone) { if (active) setState("needs_install"); return; }
+      const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+      if (!supported) { if (active) setState("unsupported"); return; }
       const config = await fetch("/api/admin/push-subscriptions").then(response => response.json()).catch(() => ({ configured: false, publicKey: "" }));
       if (!active) return;
       setPublicKey(config.publicKey || "");
       setServerConfigured(config.configured === true);
-      if (isIOS && !standalone) return;
       if (Notification.permission === "denied") { setState("denied"); return; }
       const registration = await navigator.serviceWorker.getRegistration("/");
       const current = await registration?.pushManager.getSubscription() ?? null;
