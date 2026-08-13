@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { use, useEffect, useMemo, useState } from "react";
-import { ArrowRight, BellRing, Check, FileX2, HandCoins, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
+import { ArrowRight, BellRing, Check, ChefHat, CircleCheckBig, ClipboardList, Clock3, FileX2, HandCoins, Minus, Plus, Search, ShoppingBag, Sparkles, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
@@ -13,6 +13,21 @@ type CartLine = { item: MenuItem; quantity: number; note: string };
 type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid" | "stale_session";
 type BoundSession = { id: string; nonce: string };
 type BuffetGuestSummary = { name_vi: string; name_de: string; quantity: number; unit_price: number };
+type GuestOrderItem = {
+  id: string;
+  name_vi: string;
+  name_de: string | null;
+  quantity: number;
+  note: string | null;
+  unit_price: number;
+  status: "confirmed" | "pending" | "cooking" | "ready" | "served" | "paid" | "cancelled";
+  submitted_at: string | null;
+};
+const demoGuestOrderItems: GuestOrderItem[] = [
+  { id: "demo-ready", name_vi: "Aburi Salmon Roll", name_de: "Aburi Lachsrolle", quantity: 2, note: null, unit_price: 0, status: "ready", submitted_at: "2026-08-13T08:03:00Z" },
+  { id: "demo-cooking", name_vi: "Ebi Tempura Maki", name_de: "Ebi Tempura Maki", quantity: 1, note: "Không wasabi", unit_price: 0, status: "cooking", submitted_at: "2026-08-13T08:03:00Z" },
+  { id: "demo-served", name_vi: "Yuzu Soda", name_de: "Yuzu Soda", quantity: 1, note: null, unit_price: 350, status: "served", submitted_at: "2026-08-13T07:51:00Z" },
+];
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 const menuItemCode = (name: string) => name.match(/^\s*([A-Za-z]?\d+(?:[.-]\d+)?)/)?.[1] ?? null;
 
@@ -43,9 +58,13 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
-  const [boundSession, setBoundSession] = useState<BoundSession | null>(null);
+  const [boundSession, setBoundSession] = useState<BoundSession | null>(tableToken.startsWith("demo") ? { id: "demo", nonce: "demo" } : null);
   const [paymentDialog, setPaymentDialog] = useState(false);
   const [requestingPayment, setRequestingPayment] = useState(false);
+  const [guestOrderItems, setGuestOrderItems] = useState<GuestOrderItem[]>(tableToken.startsWith("demo") ? demoGuestOrderItems : []);
+  const [orderHistoryReady, setOrderHistoryReady] = useState(tableToken.startsWith("demo"));
+  const [orderHistoryOpen, setOrderHistoryOpen] = useState(true);
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
@@ -77,6 +96,23 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
         expected = { id: state.session_id, nonce: state.session_nonce };
         window.sessionStorage.setItem(bindingKey, JSON.stringify(expected));
+      }
+      if (expected && !["stale_session", "invalid", "not_open"].includes(nextState)) {
+        const { data: historyData, error: historyError } = await supabase.rpc("get_guest_order_status", {
+          p_table_token: tableToken,
+          p_guest_token: guestToken,
+          p_expected_session_id: expected.id,
+          p_expected_session_nonce: expected.nonce,
+        });
+        if (!active) return;
+        if (!historyError) {
+          const history = historyData as { items?: GuestOrderItem[] } | null;
+          setGuestOrderItems(history?.items ?? []);
+          setOrderHistoryReady(true);
+        }
+      } else {
+        setGuestOrderItems([]);
+        setOrderHistoryReady(true);
       }
       setBoundSession(expected);
       setGuestTableStatus(state.table_status ?? "available");
@@ -121,7 +157,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       window.removeEventListener("pageshow", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [tableToken, locale]);
+  }, [tableToken, locale, historyRefreshKey]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now() + serverOffsetMs), 1000);
@@ -227,6 +263,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         window.localStorage.removeItem(requestStorageKey);
         setGuestState("open");
         setNextRoundAt(Date.now() + 10 * 60 * 1000);
+        setHistoryRefreshKey(current => current + 1);
       }
       setCart([]);
       setDrawer(false);
@@ -245,6 +282,22 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   }
 
   const tableNumber = useMemo(() => guestTableNumber ?? (tableToken.startsWith("demo") ? tableToken.match(/\d+/)?.[0] ?? "01" : "--"), [guestTableNumber, tableToken]);
+  const orderedQuantity = guestOrderItems.filter(item => item.status !== "cancelled").reduce((sum, item) => sum + item.quantity, 0);
+  const orderStatusCounts = guestOrderItems.reduce((counts, item) => {
+    const status = item.status === "confirmed" ? "pending" : item.status;
+    counts[status] = (counts[status] ?? 0) + item.quantity;
+    return counts;
+  }, {} as Record<string, number>);
+  const orderStatusMeta = (status: GuestOrderItem["status"]) => {
+    if (status === "cooking") return { label: locale === "vi" ? "Đang chế biến" : "In Zubereitung", className: "cooking", icon: <ChefHat size={14} /> };
+    if (status === "ready") return { label: locale === "vi" ? "Sẵn sàng" : "Abholbereit", className: "ready", icon: <BellRing size={14} /> };
+    if (["served", "paid"].includes(status)) return { label: locale === "vi" ? "Đã phục vụ" : "Serviert", className: "served", icon: <CircleCheckBig size={14} /> };
+    if (status === "cancelled") return { label: locale === "vi" ? "Đã hủy" : "Storniert", className: "cancelled", icon: <X size={14} /> };
+    return { label: locale === "vi" ? "Bếp đã nhận" : "Angenommen", className: "pending", icon: <Clock3 size={14} /> };
+  };
+  const submittedTime = (value: string | null) => value
+    ? new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "de-DE", { hour: "2-digit", minute: "2-digit" }).format(new Date(value))
+    : "--:--";
 
   if (guestStateReady && guestState === "not_open") {
     return (
@@ -312,6 +365,29 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </div>
       </nav>
       {guestCount > 0 && <><div className="guest-round-status"><span>{guestCount} {locale === "vi" ? "khách" : "Gäste"} · <strong>{countedQuantity}/{roundLimit}</strong> {locale === "vi" ? "món ăn vòng này" : "Speisen dieser Runde"}{drinkQuantity > 0 && <small>{locale === "vi" ? ` + ${drinkQuantity} đồ uống` : ` + ${drinkQuantity} Getränke`}</small>}</span><span className={cooldownSeconds > 0 ? "round-waiting" : "round-ready"}>{cooldownSeconds > 0 ? `${locale === "vi" ? "Chờ vòng mới" : "Nächste Runde"}: ${clock(cooldownSeconds)}` : (locale === "vi" ? "Có thể gửi đơn ngay" : "Bestellung jetzt möglich")}</span><span>{locale === "vi" ? "Phiên còn" : "Sitzung übrig"}: {sessionClock(remainingSeconds)}</span></div>{isBuffet && <div className="guest-buffet-summary"><b>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName}</b><span>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}</span><strong>{locale === "vi" ? "Tổng buffet" : "Buffet gesamt"}: {money(buffetCoverTotal)}</strong></div>}</>}
+      {boundSession && <section className="guest-order-status-panel" aria-live="polite">
+        <button className="guest-order-status-head" type="button" onClick={() => setOrderHistoryOpen(current => !current)} aria-expanded={orderHistoryOpen}>
+          <span className="guest-order-status-title"><ClipboardList size={20} /><span><b>{locale === "vi" ? "Món đã gọi" : "Ihre Bestellungen"}</b><small>{orderHistoryReady ? (orderedQuantity ? `${orderedQuantity} ${locale === "vi" ? "món · tự động cập nhật" : "Artikel · automatisch aktualisiert"}` : (locale === "vi" ? "Chưa có món nào được gửi" : "Noch keine Bestellung gesendet")) : (locale === "vi" ? "Đang tải trạng thái…" : "Status wird geladen…")}</small></span></span>
+          <span className="guest-order-status-summary">
+            {!!orderStatusCounts.pending && <i className="pending">{orderStatusCounts.pending} {locale === "vi" ? "đã nhận" : "angenommen"}</i>}
+            {!!orderStatusCounts.cooking && <i className="cooking">{orderStatusCounts.cooking} {locale === "vi" ? "đang làm" : "in Arbeit"}</i>}
+            {!!orderStatusCounts.ready && <i className="ready">{orderStatusCounts.ready} {locale === "vi" ? "sẵn sàng" : "bereit"}</i>}
+            {!!((orderStatusCounts.served ?? 0) + (orderStatusCounts.paid ?? 0)) && <i className="served">{(orderStatusCounts.served ?? 0) + (orderStatusCounts.paid ?? 0)} {locale === "vi" ? "đã phục vụ" : "serviert"}</i>}
+            <ArrowRight size={17} className={orderHistoryOpen ? "open" : ""} />
+          </span>
+        </button>
+        {orderHistoryOpen && <div className="guest-order-status-body">
+          {!orderHistoryReady ? <div className="guest-order-status-empty"><Clock3 size={20} />{locale === "vi" ? "Đang đồng bộ với bếp…" : "Wird mit der Küche synchronisiert…"}</div> : guestOrderItems.length === 0 ? <div className="guest-order-status-empty"><ShoppingBag size={20} />{locale === "vi" ? "Sau khi gửi đơn, món và trạng thái sẽ xuất hiện tại đây." : "Nach dem Senden erscheinen Ihre Gerichte und deren Status hier."}</div> : guestOrderItems.map(item => {
+            const meta = orderStatusMeta(item.status);
+            return <article className={`guest-order-status-item ${meta.className}`} key={item.id}>
+              <span className="guest-order-item-qty">{item.quantity}×</span>
+              <span className="guest-order-item-copy"><b>{locale === "de" ? item.name_de || item.name_vi : item.name_vi}</b>{item.note && <small>{locale === "vi" ? "Ghi chú" : "Hinweis"}: {item.note}</small>}</span>
+              <time dateTime={item.submitted_at ?? undefined}>{submittedTime(item.submitted_at)}</time>
+              <span className={`guest-order-item-state ${meta.className}`}>{meta.icon}{meta.label}</span>
+            </article>;
+          })}
+        </div>}
+      </section>}
       {(tableToken.startsWith("demo") || (guestStateReady && guestState === "open")) && <div className={pushStyles.requestBar}>
         <div className={pushStyles.requestCopy}><span><HandCoins size={18} /></span><div><b>{locale === "vi" ? "Bạn đã dùng bữa xong?" : "Möchten Sie bezahlen?"}</b><small>{locale === "vi" ? "Gọi nhân viên tới bàn để thanh toán" : "Rufen Sie das Personal zum Bezahlen"}</small></div></div>
         <button className={pushStyles.requestButton} onClick={() => setPaymentDialog(true)}><BellRing size={16} />{locale === "vi" ? "Yêu cầu thanh toán" : "Zahlung anfordern"}</button>
