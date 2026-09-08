@@ -64,6 +64,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const [tables, setTables] = useState<TableRow[]>(cachedOperations?.tables ?? []);
   const [orders, setOrders] = useState<PosOrder[]>(() => (cachedOperations?.orders ?? []).map(order => ({ ...order, order_items: activeOrderItems(order.order_items) })));
   const [operationsReady, setOperationsReady] = useState(false);
+  const [operationsError, setOperationsError] = useState<"tables" | "orders" | null>(null);
   const [categories, setCategories] = useState<Category[]>(cachedCatalog?.categories ?? []);
   const [menu, setMenu] = useState<MenuItem[]>(cachedCatalog?.menu ?? []);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -120,17 +121,17 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
-    if (tableResult.error || orderResult.error) {
-      setMessage(tableResult.error?.message ?? orderResult.error!.message);
-      setOperationsReady(true);
-      return;
-    }
     const tableRows = (tableResult.data ?? []) as TableRow[];
     const orderRows = ((orderResult.data ?? []) as unknown as PosOrder[])
       .map(order => ({ ...order, order_items: activeOrderItems(order.order_items) }));
-    setTables(tableRows);
-    setOrders(orderRows);
-    cache.set("pos:operations", { tables: tableRows, orders: orderRows });
+    // A failed order query must not discard the successfully loaded floor.
+    // Keep each last successful result, but only cache a complete snapshot.
+    if (!tableResult.error) setTables(tableRows);
+    if (!orderResult.error) setOrders(orderRows);
+    setOperationsError(tableResult.error ? "tables" : orderResult.error ? "orders" : null);
+    if (!tableResult.error && !orderResult.error) {
+      cache.set("pos:operations", { tables: tableRows, orders: orderRows });
+    }
     if (!initialTableResolved.current && tableRows.length) {
       initialTableResolved.current = true;
       if (floorOnly) {
@@ -693,7 +694,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     return <main className="pos-shell pos-loading-shell"><span className="brand">HUMAMI<span>●</span></span><p>{tr("Đang mở khu vực bán hàng…", "Kassenbereich wird geöffnet…")}</p></main>;
   }
 
-  if (!selectedTable) {
+  if (!selectedTable || operationsError) {
     const available = tables.filter(table => table.status === "available").length;
     const occupied = tables.filter(table => table.status === "occupied").length;
     const paying = tables.filter(table => table.status === "paying" || table.status === "cleaning").length;
@@ -706,24 +707,32 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         <section className="pos-table-page">
           <div className="pos-page-head">
             <div><p className="section-kicker">Floor map</p><h1>{tr("Quản lý bàn", "Tischverwaltung")}</h1></div>
-            <div className="pos-table-stats"><span><b>{tables.length}</b>{tr("Tổng", "Gesamt")}</span><span><b>{available}</b>{tr("Trống", "Frei")}</span><span><b>{occupied}</b>{tr("Phục vụ", "Bedienung")}</span><span><b>{paying}</b>{tr("Chờ dọn", "Reinigung")}</span></div>
+            <div className="pos-table-stats"><span><b>{operationsError === "tables" ? "—" : tables.length}</b>{tr("Tổng", "Gesamt")}</span><span><b>{operationsError === "tables" ? "—" : available}</b>{tr("Trống", "Frei")}</span><span><b>{operationsError === "tables" ? "—" : occupied}</b>{tr("Phục vụ", "Bedienung")}</span><span><b>{operationsError === "tables" ? "—" : paying}</b>{tr("Chờ dọn", "Reinigung")}</span></div>
           </div>
+          {operationsError && <div className="pos-load-error" role="alert">
+            <p>{operationsError === "tables"
+              ? tr("Chưa tải được danh sách bàn. Vui lòng thử lại.", "Die Tischliste konnte nicht geladen werden. Bitte erneut versuchen.")
+              : tr("Chưa tải được món và hóa đơn của các bàn. Vui lòng thử lại trước khi tiếp tục thao tác.", "Artikel und Rechnungen konnten nicht geladen werden. Bitte vor weiteren Aktionen erneut versuchen.")}</p>
+            <button type="button" className="primary-btn" onClick={() => void refreshOperationsNow()}>{tr("Thử lại", "Erneut versuchen")}</button>
+          </div>}
           <div className="pos-table-grid">
             {tables.map(table => {
               const summary = tableSummary(table);
               const status = table.status;
               return (
-                <button className={`pos-table-tile ${status}`} key={table.id} onClick={() => handleTableClick(table, status !== "available")}>
+                <button className={`pos-table-tile ${status}`} key={table.id} disabled={Boolean(operationsError)} onClick={() => handleTableClick(table, status !== "available")}>
                   <div className="pos-table-tile-head"><strong>{table.label || table.number}</strong><span>{status === "available" ? tr("TRỐNG", "FREI") : status === "occupied" ? tr("PHỤC VỤ", "BEDIENUNG") : tr("CHỜ DỌN", "REINIGUNG")}</span></div>
                   {status === "available"
                     ? <div className="pos-empty-table"><small>{tr("Sẵn sàng phục vụ", "Bereit")}</small><i><Plus size={20} /></i></div>
-                    : <div className="pos-busy-table"><small><Utensils size={14} /> {summary.quantity} {tr("món", "Gerichte")}</small><b>{money(summary.amount)}</b></div>}
+                    : operationsError
+                      ? <div className="pos-busy-table"><small>{tr("Dữ liệu món chưa sẵn sàng", "Artikeldaten nicht verfügbar")}</small></div>
+                      : <div className="pos-busy-table"><small><Utensils size={14} /> {summary.quantity} {tr("món", "Gerichte")}</small><b>{money(summary.amount)}</b></div>}
                 </button>
               );
             })}
           </div>
         </section>
-        {openingTable && <div className="modal-backdrop" onClick={() => setOpeningTable(null)}>
+        {openingTable && !operationsError && <div className="modal-backdrop" onClick={() => setOpeningTable(null)}>
           <section className="pos-checkout-modal pos-open-table-modal" onClick={event => event.stopPropagation()}>
             <header><div><p>TABLE SESSION</p><h2>{tr("Mở bàn", "Tisch öffnen")} {openingTable.label || openingTable.number}</h2></div><button onClick={() => setOpeningTable(null)}><X size={18} /></button></header>
             {!buffetGuestTypes.length || !buffetTimeSlots.length ? <div className="open-table-config-missing"><b>{tr("Chưa có cấu hình buffet", "Buffet noch nicht konfiguriert")}</b><span>{tr("Vào Cấu hình → Giá buffet để thêm nhóm khách, khung giờ và bảng giá.", "Unter Einstellungen → Buffetpreise Gruppen, Zeitfenster und Preise anlegen.")}</span></div> : <>

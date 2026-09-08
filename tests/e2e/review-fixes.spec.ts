@@ -22,6 +22,50 @@ async function isolateNetwork(page: Page) {
   await page.routeWebSocket(/127\.0\.0\.1:3218/, socket => socket.close());
 }
 
+async function mockStaffSession(page: Page) {
+  const user = { id: "50000000-0000-4000-8000-000000000001", email: "test@staff.invalid", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} };
+  await page.addInitScript(user => {
+    localStorage.setItem("sb-127-auth-token", JSON.stringify({ access_token: "test-access-token", refresh_token: "test-refresh-token", expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: "bearer", user }));
+  }, user);
+  await page.route("http://127.0.0.1:3218/auth/v1/user", route => route.fulfill({ json: user }));
+  return { ...user, name: "Test admin", username: "admin", is_active: true, role: "admin" };
+}
+
+for (const failingResource of ["orders", "restaurant_tables"] as const) {
+  test(`floor map recovers from ${failingResource} load failures without reporting empty data`, async ({ page }) => {
+    await isolateNetwork(page);
+    const staff = await mockStaffSession(page);
+    let failing = true;
+    const table = { id: tableToken, number: "01", capacity: 4, status: "occupied", sort_order: 0 };
+    await page.route("http://127.0.0.1:3218/rest/v1/**", async route => {
+      const resource = new URL(route.request().url()).pathname.split("/").pop();
+      if (resource === "staff") return route.fulfill({ json: staff });
+      if (resource === "app_settings") return route.fulfill({ json: { value: {} } });
+      if (resource === failingResource && failing) return route.fulfill({ status: 400, json: { code: "42703", message: "column dining_sessions.guest_access_code does not exist" } });
+      if (resource === "restaurant_tables") return route.fulfill({ json: [table] });
+      if (resource === "orders") return route.fulfill({ json: [{ id: "order-1", table_id: tableToken, order_items: [{ id: "item-1", quantity: 2, unit_price: 1250, status: "pending" }] }] });
+      return route.fulfill({ json: [] });
+    });
+    await page.goto("/tables");
+    const alert = page.locator(".pos-load-error");
+    await expect(alert).toBeVisible();
+    if (failingResource === "orders") {
+      await expect(page.locator(".pos-table-tile")).toHaveCount(1);
+      await expect(page.locator(".pos-table-tile")).toBeDisabled();
+      await expect(page.locator(".pos-table-tile")).toContainText("Dữ liệu món chưa sẵn sàng");
+      await expect(page.locator(".pos-table-stats b").first()).toHaveText("1");
+    } else {
+      await expect(page.locator(".pos-table-stats b").first()).toHaveText("—");
+    }
+    failing = false;
+    await alert.getByRole("button", { name: "Thử lại", exact: true }).click();
+    await expect(alert).toBeHidden();
+    await expect(page.locator(".pos-table-tile")).toBeEnabled();
+    await expect(page.locator(".pos-table-tile")).toContainText("25,00");
+    await expect(page.locator(".pos-table-stats b").first()).toHaveText("1");
+  });
+}
+
 test("mobile QR requires a visit code, reports errors, then stores a verified binding", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await isolateNetwork(page);
@@ -77,12 +121,7 @@ test("stale QR links require a new code and recover after a network error", asyn
 
 test("POS starts with no saved table and edits only the selected draft row", async ({ page }) => {
   await isolateNetwork(page);
-  const staffId = "50000000-0000-4000-8000-000000000001";
-  const user = { id: staffId, email: "test@staff.invalid", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {} };
-  await page.addInitScript(user => {
-    localStorage.setItem("sb-127-auth-token", JSON.stringify({ access_token: "test-access-token", refresh_token: "test-refresh-token", expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: "bearer", user }));
-  }, user);
-  await page.route("http://127.0.0.1:3218/auth/v1/user", route => route.fulfill({ json: user }));
+  const staff = await mockStaffSession(page);
   const table = { id: tableToken, number: "01", label: "", capacity: 4, status: "occupied", sort_order: 0 };
   const line = { menu_item_id: menu.id, menu_item: menu, custom_name: null, custom_name_de: null, custom_item_type: null, custom_kitchen_category: null, unit_price: 1250, note: null };
   const order = { id: "order-1", table_id: tableToken, session_id: sessionId, order_number: 1, status: "pending", created_at: new Date().toISOString(),
@@ -98,7 +137,7 @@ test("POS starts with no saved table and edits only the selected draft row", asy
   let rejectEdit = false;
   await page.route("http://127.0.0.1:3218/rest/v1/**", async route => {
     const pathname = new URL(route.request().url()).pathname;
-    if (pathname.endsWith("/staff")) return route.fulfill({ json: { ...user, name: "Test admin", username: "admin", is_active: true, role: "admin" } });
+    if (pathname.endsWith("/staff")) return route.fulfill({ json: staff });
     if (pathname.endsWith("/app_settings")) return route.fulfill({ json: { value: {} } });
     if (pathname.endsWith("/restaurant_tables")) return route.fulfill({ json: [table] });
     if (pathname.endsWith("/orders")) return route.fulfill({ json: [order] });

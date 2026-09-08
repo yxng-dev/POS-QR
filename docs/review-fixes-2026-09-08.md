@@ -21,7 +21,7 @@ Mã và nonce là thông tin cấp quyền cho **lượt hiện tại**, không 
 
 ## Áp dụng
 
-Các thay đổi hiện nằm trong mã nguồn; chạy test/build không triển khai lên Supabase hoặc web đang hoạt động.
+Chạy test/build hoặc push frontend không tự áp dụng migration lên Supabase. Hai migration bên dưới đã được áp dụng lên project QRcode ngày 08/09/2026; quy trình này vẫn cần được thực hiện riêng cho môi trường khác.
 
 1. Sao lưu database, kiểm tra migration hiện có và thử bản vá trên staging trước.
 2. Trong cùng đợt bảo trì, áp dụng lần lượt:
@@ -42,3 +42,11 @@ Không quay về frontend cũ như một phương án rollback độc lập: fro
 - Kiểm tra tài khoản vừa bị khóa không quản lý nhân viên, gọi RPC POS hoặc đọc dữ liệu phiên bàn được.
 
 PGlite kiểm tra SQL/transaction/RLS nhưng không thay thế kiểm tra PostgREST, Supabase Realtime, push/Zalo, máy in thật và thao tác đồng thời trên môi trường triển khai.
+
+## Khắc phục màn hình bàn trống sau triển khai
+
+- Nguyên nhân: frontend đã truy vấn `dining_sessions.guest_access_code`, nhưng production chưa chạy migration `202609080002_guest_session_access.sql`. PostgREST trả HTTP 400 / `42703`; POS bỏ qua cả danh sách bàn đã tải thành công khi truy vấn đơn lỗi.
+- Đã áp dụng cả hai migration trong các transaction riêng trên project QRcode và ghi nhận phiên bản vào `supabase_migrations.schema_migrations`, sau đó yêu cầu PostgREST tải lại schema.
+- Giao diện giữ riêng kết quả tải thành công của bàn/đơn, chỉ cache dữ liệu đầy đủ, hiển thị thông báo và nút thử lại. Không hiển thị tổng tiền giả bằng 0 hoặc cho phép thao tác bàn khi dữ liệu vận hành chưa đầy đủ.
+- Kiểm tra production sau migration: API đọc các cột mới trả HTTP 200; màn hình hiển thị 8 bàn; database vẫn có 40 hóa đơn và 1 phiên mở. Cả 4 RPC mới tồn tại và các mã lượt khách đúng định dạng 6 chữ số. Không tạo đơn thử hoặc in lại hóa đơn trên production.
+- Thêm 2 kiểm thử trình duyệt tái hiện lỗi tải đơn/tải bàn và phục hồi bằng nút thử lại. Tổng cộng 26 kiểm thử unit/database/bridge và 5 kiểm thử trình duyệt.
