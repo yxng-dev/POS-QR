@@ -8,9 +8,10 @@ import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import pushStyles from "@/components/push-notification-settings.module.css";
+import accessStyles from "./guest-access.module.css";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
-type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid" | "stale_session";
+type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid" | "stale_session" | "code_required";
 type BoundSession = { id: string; nonce: string };
 type BuffetGuestSummary = { name_vi: string; name_de: string; quantity: number; unit_price: number };
 type GuestOrderItem = {
@@ -65,6 +66,9 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
   const [orderHistoryReady, setOrderHistoryReady] = useState(tableToken.startsWith("demo"));
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(true);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [accessCode, setAccessCode] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [binding, setBinding] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured || tableToken.startsWith("demo")) return;
@@ -93,11 +97,8 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       }
       const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string; is_buffet?: boolean; buffet_time_slot_name?: string; buffet_time_slot_name_de?: string; buffet_guests?: BuffetGuestSummary[] };
       const nextState = state.state ?? "available";
-      if (!expected && nextState === "open" && state.session_id && state.session_nonce) {
-        expected = { id: state.session_id, nonce: state.session_nonce };
-        window.sessionStorage.setItem(bindingKey, JSON.stringify(expected));
-      }
-      if (expected && !["stale_session", "invalid", "not_open"].includes(nextState)) {
+      const authenticatedSession = expected && state.session_id === expected.id && state.session_nonce === expected.nonce;
+      if (authenticatedSession && expected) {
         const { data: historyData, error: historyError } = await supabase.rpc("get_guest_order_status", {
           p_table_token: tableToken,
           p_guest_token: guestToken,
@@ -114,7 +115,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         setGuestOrderItems([]);
         setOrderHistoryReady(true);
       }
-      setBoundSession(expected);
+      setBoundSession(authenticatedSession ? expected : null);
       setGuestTableStatus(state.table_status ?? "available");
       setGuestTableNumber(state.table_number ?? null);
       setGuestCount(state.guest_count ?? 0);
@@ -134,7 +135,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
       }
       setGuestState(nextState);
       setGuestStateReady(true);
-      if (["payment_pending", "paying", "cleaning", "paid", "stale_session"].includes(nextState)) {
+      if (["payment_pending", "paying", "cleaning", "paid", "stale_session", "code_required"].includes(nextState)) {
         setCart([]);
         setDrawer(false);
       }
@@ -230,6 +231,41 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     window.location.reload();
   }
 
+  async function bindVisit() {
+    if (binding) return;
+    setBinding(true);
+    setAccessError("");
+    try {
+      let guestToken = window.localStorage.getItem("humami-guest-token");
+      if (!guestToken) {
+        guestToken = crypto.randomUUID();
+        window.localStorage.setItem("humami-guest-token", guestToken);
+      }
+      const { data, error } = await supabase.rpc("bind_guest_qr_session", {
+        p_table_token: tableToken, p_guest_token: guestToken, p_access_code: accessCode,
+      });
+      if (error) throw new Error(error.message);
+      const result = data as { session_id?: string; session_nonce?: string; retry_after_seconds?: number } | null;
+      if (!result?.session_id || !result.session_nonce) {
+        setAccessError(result?.retry_after_seconds
+          ? (locale === "vi" ? `Nhập sai quá nhiều lần. Thử lại sau ${result.retry_after_seconds} giây.` : `Zu viele Versuche. Bitte nach ${result.retry_after_seconds} Sekunden erneut versuchen.`)
+          : (locale === "vi" ? "Mã không đúng hoặc bàn chưa mở. Vui lòng hỏi nhân viên." : "Code ungültig oder Tisch nicht geöffnet. Bitte fragen Sie das Personal."));
+        return;
+      }
+      const nextBinding = { id: result.session_id, nonce: result.session_nonce };
+      window.sessionStorage.setItem(`humami-bound-session:${tableToken}`, JSON.stringify(nextBinding));
+      window.localStorage.removeItem(`humami-pending-order:${tableToken}`);
+      setBoundSession(nextBinding);
+      setAccessCode("");
+      setCart([]);
+      setHistoryRefreshKey(current => current + 1);
+    } catch {
+      setAccessError(locale === "vi" ? "Không thể xác nhận mã. Vui lòng thử lại." : "Code konnte nicht bestätigt werden. Bitte erneut versuchen.");
+    } finally {
+      setBinding(false);
+    }
+  }
+
   async function submitOrder() {
     setSubmitting(true);
     try {
@@ -299,7 +335,7 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
     ? new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "de-DE", { hour: "2-digit", minute: "2-digit" }).format(new Date(value))
     : "--:--";
 
-  if (guestStateReady && guestState === "not_open") {
+  if (guestStateReady && (guestState === "not_open" || (guestState === "stale_session" && guestTableStatus === "available"))) {
     return (
       <main className="guest-unavailable-page">
         <section className="guest-unavailable-content" role="status" aria-live="polite">
@@ -315,6 +351,23 @@ export default function OrderPage({ params }: { params: Promise<{ tableToken: st
         </section>
       </main>
     );
+  }
+
+  if (guestStateReady && ["code_required", "stale_session"].includes(guestState)) {
+    return <main className="guest-unavailable-page">
+      <section className="guest-unavailable-content">
+        <LanguageSwitcher />
+        <Utensils aria-hidden="true" />
+        <h1>{locale === "vi" ? `Xác nhận lượt khách · Bàn ${tableNumber}` : `Besuch bestätigen · Tisch ${tableNumber}`}</h1>
+        <p>{locale === "vi" ? "Vui lòng nhập mã 6 số do nhân viên cung cấp cho lượt khách hiện tại." : "Bitte geben Sie den sechsstelligen Code ein, den Sie für diesen Besuch vom Personal erhalten haben."}</p>
+        <form className={accessStyles.form} onSubmit={event => { event.preventDefault(); void bindVisit(); }}>
+          <label htmlFor="visit-code">{locale === "vi" ? "Mã lượt khách" : "Besuchscode"}</label>
+          <input id="visit-code" type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required autoComplete="off" value={accessCode} disabled={binding} onChange={event => setAccessCode(event.target.value.replace(/\D/g, ""))} aria-describedby={accessError ? "visit-code-error" : undefined} />
+          {accessError && <p id="visit-code-error" role="alert">{accessError}</p>}
+          <button type="submit" className="primary-btn" disabled={binding || accessCode.length !== 6}>{binding ? (locale === "vi" ? "Đang xác nhận…" : "Wird bestätigt…") : (locale === "vi" ? "Vào thực đơn" : "Zur Speisekarte")}</button>
+        </form>
+      </section>
+    </main>;
   }
 
   async function requestPayment() {

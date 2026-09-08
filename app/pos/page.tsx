@@ -9,6 +9,7 @@ import {
 import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { useWorkspaceSession } from "@/components/workspace-frame";
+import { activeOrderItems, draftMenuItems, initialPosTable } from "@/lib/pos-domain";
 import type { Category, MenuItem, OrderStatus } from "@/lib/types";
 
 type TableStatus = "available" | "occupied" | "paying" | "cleaning";
@@ -41,7 +42,7 @@ type PosOrder = {
   created_at: string;
   order_items: PosItem[];
   session_id: string | null;
-  session: { id: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
+  session: { id: string; guest_access_code: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
 };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 type BuffetGuestType = { id: string; name_vi: string; name_de: string | null; sort_order: number; is_active: boolean };
@@ -61,7 +62,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const cachedOperations = cache.get("pos:operations") as { tables: TableRow[]; orders: PosOrder[] } | undefined;
   const cachedCatalog = cache.get("pos:catalog") as { categories: Category[]; menu: MenuItem[]; buffetGuestTypes?: BuffetGuestType[]; buffetTimeSlots?: BuffetTimeSlot[]; buffetPrices?: BuffetPriceRow[]; automaticTimeSlot?: CurrentBuffetTimeSlot | null } | undefined;
   const [tables, setTables] = useState<TableRow[]>(cachedOperations?.tables ?? []);
-  const [orders, setOrders] = useState<PosOrder[]>(cachedOperations?.orders ?? []);
+  const [orders, setOrders] = useState<PosOrder[]>(() => (cachedOperations?.orders ?? []).map(order => ({ ...order, order_items: activeOrderItems(order.order_items) })));
   const [operationsReady, setOperationsReady] = useState(false);
   const [categories, setCategories] = useState<Category[]>(cachedCatalog?.categories ?? []);
   const [menu, setMenu] = useState<MenuItem[]>(cachedCatalog?.menu ?? []);
@@ -103,6 +104,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialTableResolved = useRef(false);
+  const draftWriteInFlight = useRef(false);
 
   const selectTable = useCallback((tableId: string) => {
     window.localStorage.setItem("humami-pos-table", tableId);
@@ -114,12 +116,18 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price))")
+        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_access_code,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price))")
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
+    if (tableResult.error || orderResult.error) {
+      setMessage(tableResult.error?.message ?? orderResult.error!.message);
+      setOperationsReady(true);
+      return;
+    }
     const tableRows = (tableResult.data ?? []) as TableRow[];
-    const orderRows = (orderResult.data ?? []) as unknown as PosOrder[];
+    const orderRows = ((orderResult.data ?? []) as unknown as PosOrder[])
+      .map(order => ({ ...order, order_items: activeOrderItems(order.order_items) }));
     setTables(tableRows);
     setOrders(orderRows);
     cache.set("pos:operations", { tables: tableRows, orders: orderRows });
@@ -130,16 +138,9 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         return;
       }
       const requestedTableId = new URLSearchParams(window.location.search).get("table");
-      const requestedTable = tableRows.find(table => table.id === requestedTableId);
-      if (requestedTable) {
-        selectTable(requestedTable.id);
-        setOperationsReady(true);
-        return;
-      }
       const storedTableId = window.localStorage.getItem("humami-pos-table");
-      const storedTable = tableRows.find(table => table.id === storedTableId);
-      const occupiedTable = tableRows.find(table => table.status !== "available");
-      if (storedTable?.status !== "available" || occupiedTable) selectTable((storedTable?.status !== "available" ? storedTable : occupiedTable)!.id);
+      const initialTable = initialPosTable(tableRows, requestedTableId, storedTableId);
+      if (initialTable) selectTable(initialTable.id);
     }
     setOperationsReady(true);
   }, [cache, floorOnly, selectTable]);
@@ -252,7 +253,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const selectedTable = tables.find(table => table.id === selectedTableId) ?? null;
   const selectedOrder = orders.find(order => order.table_id === selectedTableId) ?? null;
   const itemsByMenuId = useMemo(
-    () => new Map((selectedOrder?.order_items ?? []).filter(item => item.menu_item_id).map(item => [item.menu_item_id as string, item])),
+    () => draftMenuItems(selectedOrder?.order_items ?? []),
     [selectedOrder],
   );
   const filteredMenu = useMemo(() => {
@@ -264,9 +265,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     });
   }, [categoryId, locale, menu, query]);
   const isBuffetSession = selectedOrder?.session?.is_buffet === true;
-  const effectiveMenuPrice = useCallback((item: MenuItem) => isBuffetSession
-    ? item.included_in_buffet !== false ? 0 : item.extra_price ?? 0
-    : item.price, [isBuffetSession]);
   const buffetPriceMap = useMemo(() => new Map(buffetPrices.map(row => [buffetPriceKey(row.guest_type_id, row.time_slot_id), row.price])), [buffetPrices]);
   const openingGuestTotal = buffetGuestTypes.reduce((sum, guestType) => sum + (openingGuestCounts[guestType.id] ?? 0), 0);
   const openingTimeSlot = buffetTimeSlots.find(slot => slot.id === openingTimeSlotId) ?? automaticTimeSlot;
@@ -318,79 +316,27 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     return null;
   }
 
-  async function setQuantity(menuItem: MenuItem, quantity: number, note?: string | null) {
-    const previousOrders = orders;
-    const currentOrder = selectedOrder;
-    const optimisticOrderId = currentOrder?.id ?? `optimistic-${selectedTableId}`;
-    const optimisticItem: PosItem = {
-      id: `optimistic-${menuItem.id}`,
-      menu_item_id: menuItem.id,
-      quantity: Math.max(0, quantity),
-      note: note ?? null,
-      unit_price: effectiveMenuPrice(menuItem),
-      status: "confirmed",
-      menu_item: menuItem,
-      custom_name: null,
-      custom_name_de: null,
-      custom_item_type: null,
-      custom_kitchen_category: null,
-    };
-
-    setOrders(current => {
-      const order = current.find(entry => entry.table_id === selectedTableId);
-      if (!order) {
-        if (quantity <= 0 || !selectedTableId) return current;
-        return [{
-          id: optimisticOrderId,
-          table_id: selectedTableId,
-          order_number: 0,
-          status: "pending",
-          created_at: new Date().toISOString(),
-          session_id: null,
-          session: null,
-          order_items: [optimisticItem],
-        }, ...current];
-      }
-      return current.map(entry => {
-        if (entry.table_id !== selectedTableId) return entry;
-        const existing = entry.order_items.find(item => item.menu_item_id === menuItem.id);
-        const orderItems = quantity <= 0
-          ? entry.order_items.filter(item => item.menu_item_id !== menuItem.id)
-          : existing
-            ? entry.order_items.map(item => item.menu_item_id === menuItem.id
-              ? { ...item, quantity, note: note ?? null }
-              : item)
-            : [...entry.order_items, optimisticItem];
-        return { ...entry, order_items: orderItems };
-      });
-    });
-
+  async function setQuantity(menuItem: MenuItem, quantity: number, note?: string | null, itemId?: string) {
+    if (draftWriteInFlight.current || savingId) return;
+    draftWriteInFlight.current = true;
     setSavingId(menuItem.id);
     setMessage("");
-    const orderId = await ensureOrder();
-    if (!orderId) {
-      setOrders(previousOrders);
+    try {
+      const orderId = await ensureOrder();
+      if (!orderId) return;
+      const { error } = await supabase.rpc("edit_pos_draft_item", {
+        p_order_id: orderId,
+        p_order_item_id: itemId ?? itemsByMenuId.get(menuItem.id)?.id ?? null,
+        p_menu_item_id: menuItem.id,
+        p_quantity: Math.max(0, quantity),
+        p_note: note ?? null,
+      });
+      if (error) setMessage(error.message);
+      await refreshOperationsNow();
+    } finally {
+      draftWriteInFlight.current = false;
       setSavingId(null);
-      return;
     }
-    if (!currentOrder) {
-      setOrders(current => current.map(order =>
-        order.id === optimisticOrderId ? { ...order, id: orderId } : order
-      ));
-    }
-    const { error } = await supabase.rpc("set_pos_order_item_quantity", {
-      p_order_id: orderId,
-      p_menu_item_id: menuItem.id,
-      p_quantity: Math.max(0, quantity),
-      p_note: note ?? null,
-    });
-    if (error) {
-      setOrders(previousOrders);
-      setMessage(error.message);
-    } else {
-      scheduleOperationsRefresh();
-    }
-    setSavingId(null);
   }
 
   async function openTableForGuests() {
@@ -437,6 +383,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   }
 
   async function submitKitchen(showConfirmation = true) {
+    if (draftWriteInFlight.current) return false;
     if (!selectedOrder?.order_items.length) return false;
     const kitchenItems = selectedOrder.order_items.filter(item => item.custom_item_type !== "BUFFET");
     if (!kitchenItems.length) {
@@ -538,16 +485,22 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   }
 
   async function setCustomQuantity(line: PosItem, quantity: number, note?: string | null) {
+    if (draftWriteInFlight.current || savingId) return;
+    draftWriteInFlight.current = true;
     setSavingId(line.id);
     setMessage("");
-    const { error } = await supabase.rpc("set_custom_pos_order_item_quantity", {
-      p_order_item_id: line.id,
-      p_quantity: Math.max(0, quantity),
-      p_note: note ?? null,
-    });
-    if (error) setMessage(error.message);
-    else await refreshOperationsNow();
-    setSavingId(null);
+    try {
+      const { error } = await supabase.rpc("set_custom_pos_order_item_quantity", {
+        p_order_item_id: line.id,
+        p_quantity: Math.max(0, quantity),
+        p_note: note ?? null,
+      });
+      if (error) setMessage(error.message);
+      await refreshOperationsNow();
+    } finally {
+      draftWriteInFlight.current = false;
+      setSavingId(null);
+    }
   }
 
   async function voidSubmittedItem(line: PosItem) {
@@ -638,6 +591,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   }
 
   async function prepareCheckout() {
+    if (draftWriteInFlight.current) return;
     if (!billQuantity) return;
     if (draftQty > 0 && !(await submitKitchen(false))) return;
     const { error } = await supabase.rpc("request_session_payment", { p_order_id: selectedOrder?.id });
@@ -676,7 +630,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   async function splitItemsToTable() {
     if (!selectedOrder || !targetTableId) return;
     setSavingId("table-action");
-    let error: { message: string } | null = null;
     const selectedItems = selectedOrder.order_items
       .filter(item => item.custom_item_type !== "BUFFET")
       .map(item => ({ item, quantity: Math.min(item.quantity, Math.max(0, tableSplitQuantities[item.id] ?? 0)) }))
@@ -685,17 +638,11 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       setSavingId(null);
       return;
     }
-    for (const { item, quantity } of selectedItems) {
-      const result = await supabase.rpc("split_order_item_to_table", {
-        p_order_item_id: item.id,
-        p_quantity: quantity,
-        p_target_table_id: targetTableId,
-      });
-      if (result.error) {
-        error = result.error;
-        break;
-      }
-    }
+    const { error } = await supabase.rpc("split_order_items_to_table", {
+      p_order_id: selectedOrder.id,
+      p_items: selectedItems.map(({ item, quantity }) => ({ order_item_id: item.id, quantity })),
+      p_target_table_id: targetTableId,
+    });
     if (error) {
       setMessage(error.message);
     } else {
@@ -819,7 +766,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               const name = locale === "de" && menuItem.name_de ? menuItem.name_de : menuItem.name;
               return (
                 <article className="pos-food-card" key={menuItem.id}>
-                  <button className="pos-food-photo" style={menuItem.image_url ? { backgroundImage: `url("${menuItem.image_url}")` } : undefined} onClick={() => setQuantity(menuItem, (line?.quantity ?? 0) + 1)}>
+                  <button className="pos-food-photo" disabled={savingId !== null} style={menuItem.image_url ? { backgroundImage: `url("${menuItem.image_url}")` } : undefined} onClick={() => setQuantity(menuItem, (line?.quantity ?? 0) + 1)}>
                     {!menuItem.image_url && <Sparkles size={26} />}
                     {!!line?.quantity && <span>{line.quantity}</span>}
                   </button>
@@ -833,7 +780,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         </section>
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
           <div className="pos-cart-head">
-            <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small></div>
+            <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small>{selectedOrder?.session?.guest_access_code && <p>{tr("Mã QR lượt này", "QR-Besuchscode")}: <strong>{selectedOrder.session.guest_access_code}</strong></p>}</div>
             <div className="pos-cart-head-actions">
               {!!selectedOrder?.session?.last_round_submitted_at && <button className="transfer-action" title={tr("Cho phép vòng mới", "Neue Runde freigeben")} onClick={overrideRoundWait}><Utensils size={19} /></button>}
               {!!selectedOrder?.order_items.length && <button className="transfer-action" title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>}
@@ -848,12 +795,18 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               const isBuffetCharge = line.custom_item_type === "BUFFET";
               const name = locale === "de" && line.custom_name_de ? line.custom_name_de : line.custom_name ?? (locale === "de" && line.menu_item?.name_de ? line.menu_item.name_de : line.menu_item?.name);
               const updateLine = (quantity: number, note?: string | null) => line.menu_item
-                ? setQuantity(line.menu_item, quantity, note)
+                ? setQuantity(line.menu_item, quantity, note, line.id)
                 : setCustomQuantity(line, quantity, note);
               return <div className={`pos-cart-line pos-cart-line-legacy ${line.custom_name && !isBuffetCharge ? "custom" : ""} ${isBuffetCharge ? "buffet-charge" : ""}`} key={line.id}>
                 <div className="pos-cart-thumb" style={line.menu_item?.image_url ? { backgroundImage: `url("${line.menu_item.image_url}")` } : undefined}>{!line.menu_item?.image_url && (isBuffetCharge ? <CircleDollarSign size={17} /> : <Utensils size={17} />)}</div>
-                <div className="pos-cart-line-info"><b>{name}</b><span>{isBuffetCharge ? <em className="buffet-line">{locale === "de" ? selectedOrder.session?.buffet_time_slot_name_de || selectedOrder.session?.buffet_time_slot_name : selectedOrder.session?.buffet_time_slot_name}</em> : line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{line.status === "confirmed" && <em className="new-item">+ {line.quantity} {tr("món mới", "neu")}</em>}</span>{!isBuffetCharge && <input className="pos-line-note" aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={tr("+ Ghi chú…", "+ Notiz…")} defaultValue={line.note ?? ""} onBlur={event => event.target.value !== (line.note ?? "") && updateLine(line.quantity, event.target.value.trim() || null)} />}</div>
-                <div className="pos-cart-line-controls"><div>{isBuffetCharge ? <b>{line.quantity} × {money(line.unit_price)}</b> : line.status === "confirmed" ? <><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={12} /></button><b>{String(line.quantity).padStart(2, "0")}</b><button disabled={savingId === line.id} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={12} /></button></> : <><b>{String(line.quantity).padStart(2, "0")}</b><button className="pos-void-line" disabled={savingId === line.id} title={tr("Hủy món đã gửi", "Gesendeten Artikel stornieren")} onClick={() => voidSubmittedItem(line)}><Trash2 size={12} /></button></>}</div><strong>{money(line.quantity * line.unit_price)}</strong></div>
+                <div className="pos-cart-line-info"><b>{name}</b><span>{isBuffetCharge ? <em className="buffet-line">{locale === "de" ? selectedOrder.session?.buffet_time_slot_name_de || selectedOrder.session?.buffet_time_slot_name : selectedOrder.session?.buffet_time_slot_name}</em> : line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{line.status === "confirmed" && <em className="new-item">+ {line.quantity} {tr("món mới", "neu")}</em>}</span>{!isBuffetCharge && <input className="pos-line-note" key={line.note ?? ""} readOnly={line.status !== "confirmed"} disabled={savingId !== null} maxLength={300} aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={line.status === "confirmed" ? tr("+ Ghi chú…", "+ Notiz…") : ""} defaultValue={line.note ?? ""} onBlur={event => {
+                  const nextNote = event.currentTarget.value.trim() || null;
+                  // Keep the last persisted note visible until the refresh
+                  // confirms the write; a failed request must not look saved.
+                  event.currentTarget.value = line.note ?? "";
+                  if (line.status === "confirmed" && nextNote !== (line.note ?? null)) void updateLine(line.quantity, nextNote);
+                }} />}</div>
+                <div className="pos-cart-line-controls"><div>{isBuffetCharge ? <b>{line.quantity} × {money(line.unit_price)}</b> : line.status === "confirmed" ? <><button disabled={savingId !== null} onClick={() => updateLine(line.quantity - 1, line.note)}><Minus size={12} /></button><b>{String(line.quantity).padStart(2, "0")}</b><button disabled={savingId !== null} onClick={() => updateLine(line.quantity + 1, line.note)}><Plus size={12} /></button></> : <><b>{String(line.quantity).padStart(2, "0")}</b><button className="pos-void-line" disabled={savingId !== null} title={tr("Hủy món đã gửi", "Gesendeten Artikel stornieren")} onClick={() => voidSubmittedItem(line)}><Trash2 size={12} /></button></>}</div><strong>{money(line.quantity * line.unit_price)}</strong></div>
               </div>;
             })}
           </div>

@@ -351,16 +351,6 @@ export default function SettingsPage() {
 
     setSaving(true);
     setMessage("");
-    if (timeSlots.length) {
-      const { error } = await supabase.from("buffet_time_slots").update({ is_active: false }).in("id", timeSlots.map(item => item.id));
-      if (error) { setMessage(error.message); setSaving(false); return; }
-    }
-    const guestResult = await supabase.from("buffet_guest_types").upsert(guestTypes);
-    if (guestResult.error) { setMessage(guestResult.error.message); setSaving(false); return; }
-    const slotResult = await supabase.from("buffet_time_slots").upsert(timeSlots);
-    if (slotResult.error) { setMessage(slotResult.error.message === "BUFFET_TIME_SLOT_OVERLAP" ? tr("Các khung giờ đang bật không được chồng lấn.", "Aktive Zeitfenster dürfen sich nicht überschneiden.") : slotResult.error.message); setSaving(false); return; }
-    const priceResult = await supabase.from("buffet_prices").upsert(prices);
-    if (priceResult.error) { setMessage(priceResult.error.message); setSaving(false); return; }
     const guestTypeIds = new Set(guestTypes.map(item => item.id));
     const menuItemIds = new Set(buffetMenuItems.map(item => item.id));
     const assignments = [...buffetMenuAssignments].flatMap(key => {
@@ -369,10 +359,13 @@ export default function SettingsPage() {
       const menuItemId = key.slice(separator + 1);
       return guestTypeIds.has(guestTypeId) && menuItemIds.has(menuItemId) ? [{ guest_type_id: guestTypeId, menu_item_id: menuItemId }] : [];
     });
-    const menuResult = await supabase.rpc("replace_buffet_guest_menu_assignments", { p_assignments: assignments });
-    setMessage(menuResult.error ? menuResult.error.message : tr("Đã lưu nhóm khách, khung giờ, bảng giá và menu buffet.", "Buffetgruppen, Zeitfenster, Preise und Menüs wurden gespeichert."));
-    setSaving(false);
-    if (!menuResult.error) await load();
+    try {
+      const { error } = await supabase.rpc("save_buffet_configuration", {
+        p_guest_types: guestTypes, p_time_slots: timeSlots, p_prices: prices, p_assignments: assignments,
+      });
+      setMessage(error ? error.message : tr("Đã lưu nhóm khách, khung giờ, bảng giá và menu buffet.", "Buffetgruppen, Zeitfenster, Preise und Menüs wurden gespeichert."));
+      if (!error) await load();
+    } finally { setSaving(false); }
   }
 
   function moveReportBlock(index: number, direction: -1 | 1) {

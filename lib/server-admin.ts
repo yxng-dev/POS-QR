@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { isActiveStaffRole } from "./staff-validation";
 
 type AdminContext = {
   admin: SupabaseClient;
@@ -24,6 +25,6 @@ export async function requireAdmin(authorization: string | null): Promise<AdminC
   if (!data.user) return null;
 
   const { data: staff } = await admin.from("staff").select("role,is_active").eq("id", data.user.id).maybeSingle();
-  if (staff?.role !== "admin" || staff.is_active === false) return null;
+  if (!isActiveStaffRole(staff, ["admin"])) return null;
   return { admin, userId: data.user.id };
 }

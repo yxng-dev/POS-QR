@@ -58,7 +58,9 @@ export async function sendPaymentRequestPush(admin: SupabaseClient, payment: Pay
   if (!configureWebPush()) return { delivered: 0, configured: false };
   const { data, error } = await admin
     .from("staff_push_subscriptions")
-    .select("id,endpoint,p256dh,auth")
+    .select("id,endpoint,p256dh,auth,staff!inner(role,is_active)")
+    .eq("staff.is_active", true)
+    .eq("staff.role", "admin")
     .order("updated_at", { ascending: false });
   if (error) throw error;
 

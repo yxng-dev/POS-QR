@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isActiveStaffRole } from "@/lib/staff-validation";
 
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 export async function POST(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const botToken = process.env.ZALO_BOT_TOKEN;
   const chatId = process.env.ZALO_BOT_CHAT_ID;
@@ -20,8 +21,8 @@ export async function POST(request: NextRequest) {
   if (!userData.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data: staff } = await admin.from("staff").select("name,role").eq("id", userData.user.id).maybeSingle();
-  if (!staff || !["admin", "cashier"].includes(staff.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const { data: staff } = await admin.from("staff").select("name,role,is_active").eq("id", userData.user.id).maybeSingle();
+  if (!staff || !isActiveStaffRole(staff, ["admin", "cashier"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const body = await request.json() as { invoiceId?: string };
   const { data: invoice, error } = await admin.from("invoices")
