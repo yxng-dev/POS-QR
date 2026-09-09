@@ -22,7 +22,8 @@ test("database migrations and transactional POS regressions", async t => {
     create publication supabase_realtime;
   `);
   const root = new URL("../supabase/migrations/", import.meta.url);
-  for (const file of (await readdir(root)).filter(file => file.endsWith(".sql")).sort()) {
+  // Verify the historical deployment first, then exercise the tablet-only cutover below.
+  for (const file of (await readdir(root)).filter(file => file.endsWith(".sql") && file < "202609090001").sort()) {
     try { await db.exec(await readFile(new URL(file, root), "utf8")); }
     catch (error) { throw new Error(`Migration ${file}: ${error.message}`, { cause: error }); }
   }
@@ -217,4 +218,96 @@ test("database migrations and transactional POS regressions", async t => {
       assert.equal(pending.state.session_nonce, current.session_nonce);
     });
   });
+  await t.test("tablet-only cutover preserves bills and revokes every QR entry point", async () => {
+    const before = await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items");
+    await db.exec(await readFile(new URL("202609090001_tablet_ordering.sql", root), "utf8"));
+    await db.exec(await readFile(new URL("202609090002_retire_guest_codes.sql", root), "utf8"));
+    assert.deepEqual(await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items"), before);
+    assert.equal((await scalar("select count(*)::int n from information_schema.columns where table_schema='public' and column_name='guest_access_code'")).n, 0);
+    const endpoints = (await db.query("select p.oid::regprocedure::text signature,has_function_privilege('anon',p.oid,'EXECUTE') a,has_function_privilege('authenticated',p.oid,'EXECUTE') b from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('get_guest_qr_state','place_guest_qr_order','get_guest_order_status','request_guest_session_payment','request_guest_service')")).rows;
+    assert.ok(endpoints.length >= 6);
+    assert.ok(endpoints.every(row => !row.a && !row.b));
+  });
+  const token = "ab".repeat(32);
+  let tabletId, tabletOrder, tabletSession;
+  const operate = (action = "state", expected = tabletSession, extras = {}) => scalar(
+    "select public.tablet_operation($1,$2,$3,$4,$5::jsonb,$6,$7) result",
+    [token,action,expected?.id ?? null,expected?.session_nonce ?? null,extras.items ? JSON.stringify(extras.items) : null,extras.key ?? null,extras.message ?? ""],
+  );
+  await t.test("tablet registration requires active staff and secrets are not readable", async () => {
+    tabletOrder = await openOrder();
+    tabletSession = await scalar("select * from public.dining_sessions where id=$1",[tabletOrder.session_id]);
+    await asGuest(async () => {
+      await assert.rejects(db.query("select public.configure_ordering_tablet($1,$2,'Tablet 01')",[token,tabletOrder.table_id]), /permission denied/);
+      await assert.rejects(operate(), /TABLET_NOT_AUTHORIZED/);
+    });
+    tabletId = (await scalar("select public.configure_ordering_tablet($1,$2,'Tablet 01') id",[token,tabletOrder.table_id])).id;
+    await db.exec("set role authenticated");
+    try { await assert.rejects(db.query("select token_hash from public.ordering_tablets"), /permission denied/); }
+    finally { await db.exec("reset role"); }
+    await db.query("update public.staff set is_active=false where id=$1",[admin]);
+    await assert.rejects(db.query("select public.configure_ordering_tablet($1,$2,'Locked')",[token,tabletOrder.table_id]), /Staff access required/);
+    await db.query("update public.staff set is_active=true where id=$1",[admin]);
+  });
+  await t.test("registered tablets order without codes and duplicate sends do not duplicate items", async () => {
+    const key = "70000000-0000-4000-8000-000000000001";
+    await asGuest(async () => {
+      const { result } = await operate();
+      assert.equal(result.state,"open");
+      assert.equal(result.session_id,tabletSession.id);
+      assert.deepEqual(result.items,[]);
+      assert.equal(result.guest_access_code,undefined);
+      const first = await operate("order",tabletSession,{items:[{menu_item_id:menu,quantity:1}],key});
+      assert.deepEqual(await operate("order",tabletSession,{items:[{menu_item_id:menu,quantity:1}],key}),first);
+      const next = await operate();
+      assert.equal(next.result.items.reduce((sum,row)=>sum+row.quantity,0),1);
+      await assert.rejects(db.query("select public.tablet_operation($1,'state')",["cd".repeat(32)]), /TABLET_NOT_AUTHORIZED/);
+    });
+  });
+  await t.test("tablet calls staff without locking ordering, rate limits and acknowledges safely", async () => {
+    let request;
+    await asGuest(async () => {
+      request=(await operate("service",tabletSession,{message:"More water"})).result;
+      await assert.rejects(operate("service",tabletSession,{message:"Again"}), /RATE_LIMITED/);
+      await assert.rejects(operate("service",tabletSession,{message:"x".repeat(301)}), /Message is too long/);
+      await assert.rejects(db.query("select * from public.guest_service_requests"), /permission denied/);
+    });
+    assert.equal((await scalar("select status from public.dining_sessions where id=$1",[tabletSession.id])).status,"open");
+    assert.equal((await scalar("select public.resolve_guest_service_request($1,now()-interval '1 day') done",[request.request_id])).done,false);
+    assert.equal((await scalar("select public.resolve_guest_service_request($1,$2) done",[request.request_id,request.requested_at])).done,true);
+  });
+  await t.test("tablets can request payment after ordering expires and retries do not duplicate requests", async () => {
+    await db.query("update public.dining_sessions set expires_at=now()-interval '1 second' where id=$1",[tabletSession.id]);
+    await asGuest(async () => {
+      assert.equal((await operate()).result.state,"ordering_locked");
+      await assert.rejects(operate("order",tabletSession,{items:[{menu_item_id:menu,quantity:1}],key:"70000000-0000-4000-8000-000000000002"}), /locked|expired|time/i);
+      const first=(await operate("payment")).result;
+      const second=(await operate("payment")).result;
+      assert.equal(first.request_id,second.request_id);
+      assert.equal(second.already_requested,true);
+      assert.equal((await operate()).result.state,"payment_pending");
+    });
+  });
+  await t.test("tablet automatically uses a new visit but old cart and reassigned/revoked devices are rejected", async () => {
+    await db.query("select public.cancel_session_payment($1)",[tabletSession.id]);
+    const items=(await db.query("select id as order_item_id,quantity from public.order_items where order_id=$1 and status not in ('paid','cancelled')",[tabletOrder.id])).rows;
+    await db.query("select public.checkout_order_items_safe($1,$2::jsonb,'card')",[tabletOrder.id,JSON.stringify(items)]);
+    await db.query("select public.release_restaurant_table($1)",[tabletOrder.table_id]);
+    const fresh=await scalar("select * from public.open_staff_table_order($1,2)",[tabletOrder.table_id]);
+    await asGuest(async () => {
+      const state=(await operate()).result;
+      assert.equal(state.session_id,fresh.session_id);
+      assert.deepEqual(state.items,[]);
+      for (const action of ["order","payment","service"]) await assert.rejects(operate(action,tabletSession), /STALE_TABLE_SESSION/);
+    });
+    const other=await openOrder();
+    await db.query("select public.configure_ordering_tablet($1,$2,'Moved tablet')",[token,other.table_id]);
+    await asGuest(async () => {
+      assert.equal((await operate()).result.session_id,other.session_id);
+      await assert.rejects(operate("payment",{id:fresh.session_id,session_nonce:tabletSession.session_nonce}), /STALE_TABLE_SESSION/);
+    });
+    await db.query("select public.revoke_ordering_tablet($1)",[tabletId]);
+    await asGuest(async () => { for(const action of ["state","order","service","payment"]) await assert.rejects(operate(action), /TABLET_NOT_AUTHORIZED/); });
+  });
+
 });

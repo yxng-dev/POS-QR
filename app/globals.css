@@ -222,7 +222,7 @@ a { color: inherit; text-decoration: none; }
 .guest-menu-empty b, .guest-menu-empty span { display: block; }
 .guest-menu-empty span { max-width: 360px; font-size: 10px; }
 
-/* Customer QR menu — compact, visual and optimized for quick ordering. */
+/* Legacy customer menu — compact, visual and optimized for quick ordering. */
 .guest-round-status { position: relative; top: auto; z-index: 1; width: min(calc(100% - 32px), 1340px); max-width: none; margin-top: 14px; padding: 12px 18px; border-radius: 17px; box-shadow: 0 10px 28px rgba(28,25,23,.1); }
 .guest-buffet-summary { width: min(calc(100% - 32px), 1040px); padding: 10px 16px; }
 .guest-order-status-panel { width: min(calc(100% - 32px), 1040px); margin: 10px auto 0; overflow: hidden; border: 1px solid #ddd7cf; border-radius: 19px; background: rgba(255,255,255,.88); box-shadow: 0 10px 30px rgba(42,31,24,.07); }

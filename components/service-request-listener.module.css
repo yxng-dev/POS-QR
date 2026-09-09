@@ -1,0 +1,10 @@
+.alert { position: fixed; z-index: 90; top: 100px; right: 20px; width: min(350px,calc(100vw - 32px)); border: 1px solid #cfe4d1; border-radius: 14px; padding: 16px; color: #283e2e; background: #fff; box-shadow: 0 12px 40px #102f2026; }
+.alert header { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.alert header > svg { color: #12a537; flex-shrink: 0; }
+.alert header b { flex: 1; }
+.alert header small { background: #e9f4e9; border-radius: 12px; padding: 4px 8px; }
+.alert p { font-size: 13px; line-height: 1.6; margin: 12px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.alert footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.alert footer a { padding: 9px 0; text-decoration: underline; }
+.alert button { display: flex; align-items: center; gap: 5px; border: 0; border-radius: 7px; background: #13a537; color: #fff; padding: 10px 12px; cursor: pointer; }
+.alert button:disabled { opacity: .5; }

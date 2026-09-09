@@ -24,7 +24,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     openMenu: "Mở menu bàn 01",
     managerArea: "Dành cho quản lý",
     restaurantAdmin: "Quản trị nhà hàng",
-    adminCopy: "Quản lý menu, nhân sự, bàn QR và tổng quan vận hành.",
+    adminCopy: "Quản lý menu, nhân sự, tablet theo bàn và tổng quan vận hành.",
     openAdmin: "Mở trang quản trị",
   },
   de: {
@@ -45,7 +45,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     openMenu: "Menü für Tisch 01 öffnen",
     managerArea: "Für Management",
     restaurantAdmin: "Restaurant verwalten",
-    adminCopy: "Menü, Team, QR-Tische und Betrieb zentral verwalten.",
+    adminCopy: "Menü, Team, Tisch-Tablets und Betrieb zentral verwalten.",
     openAdmin: "Verwaltung öffnen",
   },
 };

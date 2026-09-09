@@ -41,7 +41,7 @@ for (const failingResource of ["orders", "restaurant_tables"] as const) {
       const resource = new URL(route.request().url()).pathname.split("/").pop();
       if (resource === "staff") return route.fulfill({ json: staff });
       if (resource === "app_settings") return route.fulfill({ json: { value: {} } });
-      if (resource === failingResource && failing) return route.fulfill({ status: 400, json: { code: "42703", message: "column dining_sessions.guest_access_code does not exist" } });
+      if (resource === failingResource && failing) return route.fulfill({ status: 400, json: { code: "42703", message: "operational data unavailable" } });
       if (resource === "restaurant_tables") return route.fulfill({ json: [table] });
       if (resource === "orders") return route.fulfill({ json: [{ id: "order-1", table_id: tableToken, order_items: [{ id: "item-1", quantity: 2, unit_price: 1250, status: "pending" }] }] });
       return route.fulfill({ json: [] });
@@ -66,57 +66,163 @@ for (const failingResource of ["orders", "restaurant_tables"] as const) {
   });
 }
 
-test("mobile QR requires a visit code, reports errors, then stores a verified binding", async ({ page }, testInfo) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await isolateNetwork(page);
-  const openState = { state: "open", table_number: "01", table_status: "occupied", session_id: sessionId, session_nonce: nonce,
-    guest_count: 2, round_item_limit: 10, expires_at: new Date(Date.now() + 3600_000).toISOString(), server_time: new Date().toISOString() };
-  const orderCalls: unknown[] = [];
-  await page.route("http://127.0.0.1:3218/rest/v1/rpc/*", async route => {
-    const body = route.request().postDataJSON();
-    const rpc = new URL(route.request().url()).pathname.split("/").pop();
-    if (rpc === "get_guest_qr_state") return route.fulfill({ json: body.p_expected_session_nonce === nonce ? openState : { state: "code_required", table_number: "01", table_status: "occupied" } });
-    if (rpc === "bind_guest_qr_session") return route.fulfill({ json: body.p_access_code === "123456" ? openState : { state: "code_required", error: "INVALID_ACCESS_CODE" } });
-    if (rpc === "get_guest_order_status") return route.fulfill({ json: { items: [] } });
-    if (rpc === "place_guest_qr_order") { orderCalls.push(body); return route.fulfill({ json: {} }); }
-    return route.abort();
+
+const deviceToken = "ab".repeat(32);
+const tabletState = () => ({ state: "open", table_number: "01", table_status: "occupied", session_id: sessionId, session_nonce: nonce,
+  guest_count: 2, round_item_limit: 10, expires_at: new Date(Date.now() + 3600_000).toISOString(), server_time: new Date().toISOString(), items: [] });
+async function seedTablet(page: Page) {
+  await page.addInitScript(token => localStorage.setItem("humami-tablet-device", token), deviceToken);
+}
+
+for (const size of [{width:390,height:844}, {width:1024,height:768}]) {
+  test(`tablet menu and full cart order without QR at ${size.width}px`, async ({page}, testInfo) => {
+    await page.setViewportSize(size); await isolateNetwork(page); await seedTablet(page);
+    const orderCalls: Record<string,unknown>[] = [];
+    await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation", route => {
+      const body=route.request().postDataJSON();
+      expect(body.p_device_token).toBe(deviceToken);
+      if(body.p_action === "order") { orderCalls.push(body); return route.fulfill({json:{order_id:"order-1"}}); }
+      return route.fulfill({json:tabletState()});
+    });
+    await page.goto("/tablet");
+    await expect(page.getByRole("heading",{name:"Test sushi"})).toBeVisible();
+    await expect(page.getByLabel("Mã lượt khách")).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath("tablet-menu.png"),fullPage:true});
+    await page.getByLabel("Thêm Test sushi",{exact:true}).click();
+    await page.getByRole("button",{name:/Xem giỏ/}).click();
+    const cart=page.getByRole("dialog",{name:"Giỏ hàng",exact:true});
+    await expect(cart).toBeVisible();
+    await cart.getByLabel("Ghi chú Test sushi").fill("Không wasabi");
+    await page.screenshot({path:testInfo.outputPath("tablet-cart.png"),fullPage:true});
+    await cart.getByRole("button",{name:"Gọi món",exact:true}).click();
+    await expect.poll(()=>orderCalls.length).toBe(1);
+    expect(orderCalls[0]).toMatchObject({p_action:"order",p_expected_session_id:sessionId,p_expected_session_nonce:nonce,p_items:[{menu_item_id:menu.id,quantity:1,note:"Không wasabi"}]});
+    await expect(page.getByRole("dialog",{name:"Đơn hàng",exact:true})).toBeVisible();
   });
-  await page.goto(`/order/${tableToken}`);
-  await expect(page.getByLabel("Mã lượt khách", { exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("guest-access-mobile.png"), fullPage: true });
-  await expect(page.getByRole("button", { name: "Vào thực đơn" })).toBeDisabled();
-  await page.getByLabel("Mã lượt khách", { exact: true }).fill("000000");
-  await page.getByRole("button", { name: "Vào thực đơn" }).click();
-  await expect(page.locator("#visit-code-error")).toContainText("Mã không đúng");
-  await page.getByLabel("Mã lượt khách", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Vào thực đơn" }).click();
-  await expect(page.getByRole("heading", { name: "Test sushi" })).toBeVisible();
-  await expect(page.getByLabel("Thêm Test sushi", { exact: true })).toBeEnabled();
-  const binding = await page.evaluate(token => sessionStorage.getItem(`humami-bound-session:${token}`), tableToken);
-  expect(JSON.parse(binding!)).toEqual({ id: sessionId, nonce });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByLabel("Thêm Test sushi", { exact: true }).click();
-  await page.getByRole("button", { name: /Xem giỏ/ }).click();
-  await page.getByRole("button", { name: "Gửi đơn", exact: true }).click();
-  await expect.poll(() => orderCalls.length).toBe(1);
-  expect(orderCalls[0]).toMatchObject({ p_expected_session_id: sessionId, p_expected_session_nonce: nonce });
+}
+
+test("tablet search, empty history and staff calls use the new guest layout", async ({page},testInfo) => {
+  await page.setViewportSize({width:768,height:1024}); await isolateNetwork(page); await seedTablet(page);
+  const calls: Record<string,unknown>[]=[]; let fail=true;
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation", route=>{
+    const body=route.request().postDataJSON();
+    if(body.p_action==="service") { calls.push(body); return route.fulfill(fail ? {status:400,json:{message:"RATE_LIMITED"}} : {json:{request_id:"r1"}}); }
+    return route.fulfill({json:tabletState()});
+  });
+  await page.goto("/tablet");
+  await page.getByRole("button",{name:"Đồ uống",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Test sushi"})).toBeHidden();
+  await page.getByRole("button",{name:"Tìm kiếm",exact:true}).click();
+  const search=page.getByRole("dialog",{name:"Tìm kiếm",exact:true});
+  await expect(search.getByText("Vui lòng nhập từ khóa để tìm kiếm")).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath("tablet-search-empty.png"),fullPage:true});
+  await search.getByLabel("Tìm kiếm sản phẩm").fill("sushi");
+  await expect(search.getByRole("heading",{name:"Test sushi"})).toBeVisible();
+  await search.getByRole("button",{name:"Đóng",exact:true}).click();
+  await page.getByRole("button",{name:"Đơn hàng",exact:true}).click();
+  const history=page.getByRole("dialog",{name:"Đơn hàng",exact:true});
+  await expect(history.getByText("Bạn chưa gọi món nào!")).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath("tablet-history-empty.png"),fullPage:true});
+  await history.getByRole("button",{name:"Về thực đơn"}).click();
+  await page.getByRole("button",{name:"Gọi nhân viên",exact:true}).click();
+  const service=page.getByRole("dialog",{name:"Gọi nhân viên",exact:true});
+  await service.getByLabel("Nội dung yêu cầu").fill("Thêm nước");
+  const serviceBounds=await service.boundingBox();
+  expect(serviceBounds!.height).toBeLessThan(500);
+  expect(serviceBounds!.y).toBeGreaterThan(150);
+  await page.screenshot({path:testInfo.outputPath("tablet-service.png"),fullPage:true});
+  await service.getByRole("button",{name:"Gửi yêu cầu"}).click();
+  await expect(service.getByRole("alert")).toContainText("60 giây");
+  fail=false;
+  await service.getByRole("button",{name:"Gửi yêu cầu"}).click();
+  await expect(service).toBeHidden();
+  expect(calls.at(-1)).toMatchObject({p_action:"service",p_expected_session_id:sessionId,p_expected_session_nonce:nonce,p_message:"Thêm nước"});
 });
 
-test("stale QR links require a new code and recover after a network error", async ({ page }) => {
+test("tablet session turnover and revocation clear the old cart", async ({page}) => {
+  await isolateNetwork(page); await seedTablet(page);
+  let state=tabletState(); let revoked=false;
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>route.fulfill(revoked?{status:400,json:{message:"TABLET_NOT_AUTHORIZED"}}:{json:state}));
+  await page.goto("/tablet"); await page.getByLabel("Thêm Test sushi",{exact:true}).click();
+  state={...tabletState(),session_id:"90000000-0000-4000-8000-000000000001"};
+  await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden({timeout:10000});
+  await page.getByLabel("Thêm Test sushi",{exact:true}).click();
+  revoked=true;
+  await expect(page.getByRole("heading",{name:"Tablet chưa được cấp quyền"})).toBeVisible({timeout:10000});
+  await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden();
+});
+
+test("unconfigured devices require staff setup and legacy QR routes are removed", async ({page})=>{
   await isolateNetwork(page);
-  await page.addInitScript(token => {
-    sessionStorage.setItem(`humami-bound-session:${token}`, JSON.stringify({ id: "old-session", nonce: "old-nonce" }));
-  }, tableToken);
-  await page.route("http://127.0.0.1:3218/rest/v1/rpc/*", async route => {
-    if (route.request().url().endsWith("get_guest_qr_state")) return route.fulfill({ json: { state: "stale_session", table_number: "01", table_status: "occupied" } });
+  await page.goto("/tablet");
+  await expect(page.getByRole("heading",{name:"Tablet chưa được thiết lập"})).toBeVisible();
+  await page.getByRole("link",{name:"Thiết lập dành cho nhân viên"}).click();
+  await expect(page.getByLabel("Mật khẩu",{exact:true})).toBeVisible();
+  const response=await page.goto(`/order/${tableToken}`);
+  expect(response?.status()).toBe(404);
+  expect((await page.request.post("/api/guest/payment-request",{data:{}})).status()).toBe(404);
+});
+
+test("tablet menu failures never display demo dishes and can retry an empty catalog", async ({page})=>{
+  await isolateNetwork(page); await seedTablet(page);
+  let fail=true;
+  await page.route("**/api/menu",route=>route.fulfill(fail?{status:502,json:{}}:{json:{categories:[],menu:[],buffetGuestTypes:[]}}));
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>route.fulfill({json:tabletState()}));
+  await page.goto("/tablet");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Chưa tải được thực đơn");
+  await expect(page.getByRole("heading",{name:"Humami Omakase 8"})).toHaveCount(0);
+  fail=false;
+  await page.getByRole("button",{name:"Tải lại thực đơn"}).click();
+  await expect(page.getByText("Không có món trong danh mục này.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("tablet requests never inherit a staff session and payment clears the cart", async ({page})=>{
+  await isolateNetwork(page); await mockStaffSession(page); await seedTablet(page);
+  let paid=false;
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>{
+    expect(route.request().headers().authorization).toBe("Bearer e2e-publishable-key");
+    return route.fulfill({json:{...tabletState(),state:paid?"payment_pending":"open"}});
+  });
+  await page.route("**/api/tablet/payment-request",route=>{
+    expect(route.request().postDataJSON()).toEqual({deviceToken,expectedSessionId:sessionId,expectedSessionNonce:nonce});
+    paid=true;
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto("/tablet");
+  await page.getByLabel("Thêm Test sushi",{exact:true}).click();
+  await page.getByRole("button",{name:"Gọi thanh toán",exact:true}).click();
+  await page.getByRole("button",{name:"Xác nhận thanh toán",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Đã gửi yêu cầu thanh toán"})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Xem giỏ/})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Gọi thanh toán",exact:true})).toBeDisabled();
+});
+
+test("staff provisioning does not leave staff credentials in the customer browser", async ({page})=>{
+  await isolateNetwork(page);
+  const user={id:"50000000-0000-4000-8000-000000000001",email:"test@staff.invalid",role:"authenticated",aud:"authenticated",app_metadata:{},user_metadata:{}};
+  let configured: Record<string,unknown> | null=null;
+  await page.route("http://127.0.0.1:3218/auth/v1/**",route=>route.request().url().includes("token")?route.fulfill({json:{access_token:"test-access",refresh_token:"test-refresh",token_type:"bearer",expires_in:3600,user}}):route.fulfill({json:{}}));
+  await page.route("http://127.0.0.1:3218/rest/v1/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.endsWith("/staff"))return route.fulfill({json:{role:"admin",is_active:true}});
+    if(path.endsWith("/restaurant_tables"))return route.fulfill({json:[{id:tableToken,number:"01",status:"occupied"}]});
+    if(path.endsWith("/configure_ordering_tablet")){configured=route.request().postDataJSON();return route.fulfill({json:"device-id"});}
+    if(path.endsWith("/tablet_operation"))return route.fulfill({json:tabletState()});
     return route.abort();
   });
-  await page.goto(`/order/${tableToken}`);
-  await expect(page.getByLabel("Mã lượt khách", { exact: true })).toBeVisible();
-  await page.getByLabel("Mã lượt khách", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Vào thực đơn" }).click();
-  await expect(page.locator("#visit-code-error")).toContainText("Không thể xác nhận mã");
-  await expect(page.getByRole("button", { name: "Vào thực đơn" })).toBeEnabled();
+  await page.goto("/tablet/setup");
+  await page.getByLabel("Tài khoản nhân viên").fill("admin");
+  await page.getByLabel("Mật khẩu",{exact:true}).fill("test-only-password");
+  await page.getByRole("button",{name:"Xác thực nhân viên"}).click();
+  await page.getByLabel("Tên thiết bị").fill("Tablet bàn 01");
+  await page.getByLabel("Bàn sử dụng").selectOption(tableToken);
+  await page.getByRole("button",{name:"Lưu & mở chế độ khách"}).click();
+  await expect(page).toHaveURL(/\/tablet$/);
+  expect(configured).toMatchObject({p_name:"Tablet bàn 01",p_table_id:tableToken});
+  expect(await page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toMatch(/^[0-9a-f]{64}$/);
+  expect(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.includes("auth-token")||key==="humami-tablet-setup"))).toEqual([]);
 });
 
 test("POS starts with no saved table and edits only the selected draft row", async ({ page }) => {
@@ -125,7 +231,7 @@ test("POS starts with no saved table and edits only the selected draft row", asy
   const table = { id: tableToken, number: "01", label: "", capacity: 4, status: "occupied", sort_order: 0 };
   const line = { menu_item_id: menu.id, menu_item: menu, custom_name: null, custom_name_de: null, custom_item_type: null, custom_kitchen_category: null, unit_price: 1250, note: null };
   const order = { id: "order-1", table_id: tableToken, session_id: sessionId, order_number: 1, status: "pending", created_at: new Date().toISOString(),
-    session: { id: sessionId, guest_access_code: "123456", guest_count: 2, is_buffet: false },
+    session: { id: sessionId, guest_count: 2, is_buffet: false },
     order_items: [
       { ...line, id: "draft", quantity: 1, status: "confirmed" },
       { ...line, id: "noted", quantity: 3, status: "confirmed", note: "No wasabi" },
@@ -157,7 +263,8 @@ test("POS starts with no saved table and edits only the selected draft row", asy
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("/pos");
-  await expect(page.locator(".pos-cart-head")).toContainText("123456");
+  await expect(page.locator(".pos-cart-head")).toContainText("Bàn 01");
+  await expect(page.locator(".pos-cart-head")).not.toContainText("Mã QR");
   await expect(page.locator(".pos-cart-line")).toHaveCount(3);
   await expect(page.locator(".pos-cart-billing")).toContainText("75,00");
   await expect(page.locator(".pos-line-note[readonly]")).toHaveValue("Already sent");

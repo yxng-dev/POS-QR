@@ -1,0 +1,12 @@
+.page { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: #f1f5ef; }
+.card { width: min(100%,480px); padding: 30px; border: 1px solid #dce6db; border-radius: 18px; background: #fff; box-shadow: 0 12px 50px #183b2210; }
+.card header { display: flex; justify-content: space-between; align-items: center; color: #139f36; }
+.card h1 { font-size: 26px; margin: 24px 0 12px; }
+.card p { font-size: 13px; line-height: 1.7; color: #6b7c70; }
+.card form { display: grid; gap: 18px; margin: 24px 0; }
+.card label { display: grid; gap: 8px; font-size: 14px; }
+.card input,.card select { min-height: 48px; padding: 10px 12px; border: 1px solid #ccd8ce; border-radius: 7px; width: 100%; background: #fff; color: #243c2a; }
+.card button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 7px; border: 0; background: #12ae36; color: #fff; cursor: pointer; }
+.card button:disabled { opacity: .5; }
+.card a { display: block; text-align: center; font-size: 13px; color: #447b50; text-decoration: underline; }
+.card .error { color: #b53e29; }

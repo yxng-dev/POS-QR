@@ -1,5 +1,7 @@
 # Bản vá review · 08/09/2026
 
+Tài liệu lịch sử. Quy trình QR trong bản này đã được thay bằng [tablet từ bản 09/09](tablet-ordering-2026-09-09.md); không dùng hướng dẫn QR để thiết lập thiết bị mới.
+
 ## Thay đổi
 
 - POS khởi động được khi trình duyệt chưa có bàn lưu hoặc bàn cũ đã bị xóa.

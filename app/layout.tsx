@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
   openGraph: {
     title: "HUMAMI — Sushi Bar",
-    description: "Sushi thủ công, gọi món tại bàn bằng QR.",
+    description: "Sushi thủ công, gọi món tại bàn trên tablet.",
     images: ["/og.png"],
     locale: "vi_VN",
   },

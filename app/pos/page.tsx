@@ -42,7 +42,7 @@ type PosOrder = {
   created_at: string;
   order_items: PosItem[];
   session_id: string | null;
-  session: { id: string; guest_access_code: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
+  session: { id: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
 };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 type BuffetGuestType = { id: string; name_vi: string; name_de: string | null; sort_order: number; is_active: boolean };
@@ -117,7 +117,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_access_code,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price))")
+        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price))")
         .not("status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
@@ -789,7 +789,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         </section>
         <aside className={`pos-cart ${mobileCart ? "open" : ""}`}>
           <div className="pos-cart-head">
-            <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small>{selectedOrder?.session?.guest_access_code && <p>{tr("Mã QR lượt này", "QR-Besuchscode")}: <strong>{selectedOrder.session.guest_access_code}</strong></p>}</div>
+            <div><h2>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</h2><small>ORDER #{selectedOrder?.order_number ?? "—"}</small></div>
             <div className="pos-cart-head-actions">
               {!!selectedOrder?.session?.last_round_submitted_at && <button className="transfer-action" title={tr("Cho phép vòng mới", "Neue Runde freigeben")} onClick={overrideRoundWait}><Utensils size={19} /></button>}
               {!!selectedOrder?.order_items.length && <button className="transfer-action" title={tr("Chuyển bàn", "Tisch wechseln")} onClick={() => openTableAction("transfer")}><ArrowRightLeft size={19} /></button>}

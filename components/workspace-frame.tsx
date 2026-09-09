@@ -10,6 +10,7 @@ import {
 import { useStaffAuth, type StaffProfile } from "@/lib/use-staff-auth";
 import type { StaffRole } from "@/lib/role-routes";
 import { PaymentRequestListener } from "@/components/payment-request-listener";
+import { ServiceRequestListener } from "@/components/service-request-listener";
 
 type WorkspaceSession = {
   staff: StaffProfile;
@@ -25,7 +26,7 @@ const links: Array<{ href: string; label: string; icon: typeof Grid2X2; roles: S
   { href: "/kitchen", label: "Màn hình bếp", icon: ChefHat, roles: ["admin", "kitchen"] },
   { href: "/admin", label: "Thực đơn", icon: Utensils, roles: ["admin"] },
   { href: "/admin/history", label: "Lịch sử hóa đơn", icon: History, roles: ["admin", "cashier"] },
-  { href: "/admin/tables", label: "Bàn & QR", icon: LayoutGrid, roles: ["admin"] },
+  { href: "/admin/tables", label: "Bàn & Tablet", icon: LayoutGrid, roles: ["admin"] },
   { href: "/admin/stats", label: "Doanh thu", icon: BarChart3, roles: ["admin"] },
   { href: "/admin/staff", label: "Nhân viên", icon: UserRound, roles: ["admin"] },
   { href: "/admin/settings", label: "Cấu hình", icon: Settings, roles: ["admin"] },
@@ -114,6 +115,7 @@ function AuthenticatedWorkspace({ children, pathname }: { children: React.ReactN
           </div>
         )}
         {staff.role !== "kitchen" && <PaymentRequestListener />}
+        {staff.role !== "kitchen" && <ServiceRequestListener />}
       </main>
     </WorkspaceSessionContext.Provider>
   );
