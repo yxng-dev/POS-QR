@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BellRing, ChefHat, CircleCheckBig, ClipboardList, Clock3, FileX2, HandCoins, Menu, Minus, Plus, RefreshCw, Search, ShoppingBag, Trash2, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
@@ -301,8 +300,6 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
               ? `Bàn ${tableNumber} chưa được nhân viên mở. Vui lòng liên hệ nhân viên để mở bàn và nhập số lượng khách.`
               : `Tisch ${tableNumber} wurde vom Personal noch nicht geöffnet. Bitte wenden Sie sich an das Personal.`}
           </p>
-          <code>TABLE_NOT_OPEN</code>
-          <Link href="/tablet/setup">{locale === "vi" ? "Thiết lập tablet · Nhân viên" : "Tablet einrichten · Personal"}</Link>
           <small><span aria-hidden="true" />{locale === "vi" ? "Trang sẽ tự động cập nhật khi bàn được mở." : "Die Seite aktualisiert sich automatisch, sobald der Tisch geöffnet wurde."}</small>
         </section>
       </main>
@@ -421,9 +418,8 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   if ((!guestStateReady && !demo) || guestState === "invalid") {
     return <main className={styles.statePage}><section><Utensils size={45} />
       <h1>{unauthorized ? tr("Tablet chưa được cấp quyền", "Tablet nicht autorisiert") : guestState === "invalid" ? tr("Chưa kết nối được với bàn", "Tischverbindung nicht verfügbar") : tr("Đang kiểm tra bàn", "Tisch wird geprüft")}</h1>
-      <p>{guestState === "invalid" ? tr("Vui lòng kiểm tra kết nối hoặc liên hệ nhân viên để thiết lập lại tablet.", "Bitte prüfen Sie die Verbindung oder wenden Sie sich an das Personal.") : tr("Vui lòng chờ trong giây lát…", "Bitte einen Moment warten…")}</p>
+      <p>{guestState === "invalid" ? tr("Vui lòng liên hệ nhân viên để được hỗ trợ.", "Bitte wenden Sie sich an das Personal.") : tr("Vui lòng chờ trong giây lát…", "Bitte einen Moment warten…")}</p>
       {guestState === "invalid" && <button className={styles.primary} onClick={() => setHistoryRefreshKey(value => value + 1)}>{tr("Thử lại", "Erneut versuchen")}</button>}
-    {unauthorized && <Link className={styles.primary} href="/tablet/setup">{tr("Thiết lập tablet", "Tablet einrichten")}</Link>}
     </section></main>;
   }
 
@@ -479,7 +475,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
         <div className={styles.panelBody}>
           <button className={styles.categoryChoice} aria-pressed={active === "all"} onClick={() => { setActive("all"); setFoodFilter("all"); closePanel(); }}>{tr("Tất cả", "Alle")}<small>{guestTypeMenu.length}</small></button>
           {menuCategories.map(category => <button key={category.id} className={styles.categoryChoice} aria-pressed={active === category.id} onClick={() => { setActive(category.id); setFoodFilter("all"); closePanel(); }}>{nameOfCategory(category)}<small>{guestTypeMenu.filter(item => item.category_id === category.id).length}</small></button>)}
-          <div className={styles.settings}><span>{tr("Ngôn ngữ", "Sprache")}</span><LanguagePlugin /></div><div className={styles.settings}><Link href="/tablet/setup">{tr("Thiết lập tablet · Nhân viên", "Tablet einrichten · Personal")}</Link></div>
+          <div className={styles.settings}><span>{tr("Ngôn ngữ", "Sprache")}</span><LanguagePlugin /></div>
         </div>
       </GuestDialog>}
 

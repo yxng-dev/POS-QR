@@ -90,6 +90,9 @@ for (const size of [{width:390,height:844}, {width:1024,height:768}]) {
     await page.goto("/tablet");
     await expect(page.getByRole("heading",{name:"Test sushi"})).toBeVisible();
     await expect(page.getByLabel("Mã lượt khách")).toHaveCount(0);
+    await page.getByRole("button",{name:"Danh mục và ngôn ngữ"}).click();
+    await expect(page.locator('a[href="/tablet/setup"]')).toHaveCount(0);
+    await page.getByRole("button",{name:"Đóng",exact:true}).click();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot({path:testInfo.outputPath("tablet-menu.png"),fullPage:true});
     await page.getByLabel("Thêm Test sushi",{exact:true}).click();
@@ -153,7 +156,18 @@ test("tablet session turnover and revocation clear the old cart", async ({page})
   await page.getByLabel("Thêm Test sushi",{exact:true}).click();
   revoked=true;
   await expect(page.getByRole("heading",{name:"Tablet chưa được cấp quyền"})).toBeVisible({timeout:10000});
+  await expect(page.locator('a[href="/tablet/setup"]')).toHaveCount(0);
   await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden();
+});
+
+test("a table that is not open shows only customer guidance", async ({page})=>{
+  await isolateNetwork(page); await seedTablet(page);
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>route.fulfill({json:{...tabletState(),state:"not_open",table_status:"available",session_id:null,session_nonce:null}}));
+  await page.goto("/tablet");
+  await expect(page.getByRole("heading",{name:"Không thể gọi món lúc này"})).toBeVisible();
+  await expect(page.getByText("Bàn 01 chưa được nhân viên mở")).toBeVisible();
+  await expect(page.getByText("TABLE_NOT_OPEN")).toHaveCount(0);
+  await expect(page.locator('a[href="/tablet/setup"]')).toHaveCount(0);
 });
 
 test("unconfigured devices require staff setup and legacy QR routes are removed", async ({page})=>{
