@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const tableToken = "10000000-0000-4000-8000-000000000001";
+const secondTableToken = "10000000-0000-4000-8000-000000000002";
 const sessionId = "20000000-0000-4000-8000-000000000001";
 const nonce = "30000000-0000-4000-8000-000000000001";
 const menu = {
@@ -227,29 +228,31 @@ test("tablet requests never inherit a staff session and payment clears the cart"
   await expect(page.getByRole("button",{name:"Gọi thanh toán",exact:true})).toBeDisabled();
 });
 
-test("staff provisioning does not leave staff credentials in the customer browser", async ({page})=>{
+test("staff provisioning keeps the selected table and does not allow returning to the old guest table", async ({page})=>{
   await isolateNetwork(page);
+  await seedTablet(page);
   const user={id:"50000000-0000-4000-8000-000000000001",email:"test@staff.invalid",role:"authenticated",aud:"authenticated",app_metadata:{},user_metadata:{}};
   let configured: Record<string,unknown> | null=null;
   await page.route("http://127.0.0.1:3218/auth/v1/**",route=>route.request().url().includes("token")?route.fulfill({json:{access_token:"test-access",refresh_token:"test-refresh",token_type:"bearer",expires_in:3600,user}}):route.fulfill({json:{}}));
   await page.route("http://127.0.0.1:3218/rest/v1/**",route=>{
     const path=new URL(route.request().url()).pathname;
     if(path.endsWith("/staff"))return route.fulfill({json:{role:"admin",is_active:true}});
-    if(path.endsWith("/restaurant_tables"))return route.fulfill({json:[{id:tableToken,number:"01",status:"occupied"}]});
+    if(path.endsWith("/restaurant_tables"))return route.fulfill({json:[{id:tableToken,number:"01",status:"occupied"},{id:secondTableToken,number:"02",status:"occupied"}]});
     if(path.endsWith("/configure_ordering_tablet")){configured=route.request().postDataJSON();return route.fulfill({json:"device-id"});}
     if(path.endsWith("/tablet_operation"))return route.fulfill({json:tabletState()});
     return route.abort();
   });
-  await page.goto("/tablet/setup");
+  await page.goto(`/tablet/setup?table=${secondTableToken}`);
   await page.getByLabel("Tài khoản nhân viên").fill("admin");
   await page.getByLabel("Mật khẩu",{exact:true}).fill("test-only-password");
   await page.getByRole("button",{name:"Xác thực nhân viên"}).click();
-  await page.getByLabel("Tên thiết bị").fill("Tablet bàn 01");
-  await page.getByLabel("Bàn sử dụng").selectOption(tableToken);
+  await expect(page.getByLabel("Bàn sử dụng")).toHaveValue(secondTableToken);
+  await expect(page.getByRole("link",{name:"Quay lại màn hình khách hiện tại"})).toHaveCount(0);
+  await page.getByLabel("Tên thiết bị").fill("Tablet bàn 02");
   await page.getByRole("button",{name:"Lưu & mở chế độ khách"}).click();
   await expect(page).toHaveURL(/\/tablet$/);
-  expect(configured).toMatchObject({p_name:"Tablet bàn 01",p_table_id:tableToken});
-  expect(await page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toMatch(/^[0-9a-f]{64}$/);
+  expect(configured).toMatchObject({p_device_token:deviceToken,p_name:"Tablet bàn 02",p_table_id:secondTableToken});
+  expect(await page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toBe(deviceToken);
   expect(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.includes("auth-token")||key==="humami-tablet-setup"))).toEqual([]);
 });
 

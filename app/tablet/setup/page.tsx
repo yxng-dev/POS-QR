@@ -47,7 +47,11 @@ export default function TabletSetup() {
       }
       const result = await auth.from("restaurant_tables").select("id,number,label,status").order("sort_order").order("number");
       if (result.error) throw new Error(tr("Chưa tải được danh sách bàn. Vui lòng thử lại.", "Tische konnten nicht geladen werden."));
-      setTables(result.data ?? []); setVerified(true);
+      const tableRows = (result.data ?? []) as TableRow[];
+      const requestedTableId = new URLSearchParams(window.location.search).get("table");
+      setTables(tableRows);
+      if (requestedTableId && tableRows.some(table => table.id === requestedTableId)) setTableId(requestedTableId);
+      setVerified(true);
     } catch (error) { setError(error instanceof Error ? error.message : tr("Không thể đăng nhập.", "Anmeldung fehlgeschlagen.")); }
     finally { setBusy(false); }
   }
@@ -89,6 +93,6 @@ export default function TabletSetup() {
       <button disabled={busy || !tableId || !name.trim()}>{busy ? "…" : tr("Lưu & mở chế độ khách", "Speichern & Gastmodus öffnen")}</button>
     </form>}
     {error && <p className={styles.error} role="alert">{error}</p>}
-    <Link href="/tablet" onClick={() => void authRef.current?.auth.signOut({ scope: "local" })}>{tr("Quay lại màn hình khách", "Zur Gastansicht")}</Link>
+    {!verified && <Link href="/tablet" onClick={() => void authRef.current?.auth.signOut({ scope: "local" })}>{tr("Quay lại màn hình khách hiện tại", "Zur aktuellen Gastansicht")}</Link>}
   </section></main>;
 }
