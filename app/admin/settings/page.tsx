@@ -423,7 +423,7 @@ export default function SettingsPage() {
   }
 
   return <AdminShell active="/admin/settings">
-    <div className="admin-head"><div><p className="section-kicker">System settings</p><h1 className="page-title">{tr("Cấu hình.", "Einstellungen.")}</h1><p className="muted">{tr("Thông tin quán, máy in và hóa đơn", "Restaurant, Drucker und Beleg")}</p></div></div>
+    <div className="admin-head"><div><p className="section-kicker">{tr("Cấu hình hệ thống", "Systemeinstellungen")}</p><h1 className="page-title">{tr("Cấu hình.", "Einstellungen.")}</h1><p className="muted">{tr("Thông tin quán, máy in và hóa đơn", "Restaurant, Drucker und Beleg")}</p></div></div>
     <div className="settings-layout">
       <aside className="settings-tabs">
         <button className={tab === "general" ? "active" : ""} onClick={() => setTab("general")}><Building2 size={17} /><span>{tr("Thông tin quán", "Restaurant")}</span></button>

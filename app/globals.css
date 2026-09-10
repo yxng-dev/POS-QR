@@ -36,9 +36,6 @@ a { color: inherit; text-decoration: none; }
 .landing-nav, .app-nav { display: flex; align-items: center; justify-content: space-between; }
 .live-pill, .status-pill { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.6); border-radius: 999px; padding: 9px 13px; font-size: 12px; font-weight: 600; }
 .live-pill span { width: 7px; height: 7px; border-radius: 50%; background: #54a56a; box-shadow: 0 0 0 4px rgba(84,165,106,.13); }
-.language-switcher { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.75); }
-.language-switcher button { border: 0; background: transparent; color: #817a73; border-radius: 999px; padding: 6px 9px; font-size: 10px; font-weight: 700; cursor: pointer; }
-.language-switcher button.active { background: var(--ink); color: white; }
 .auth-loading { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--paper); }
 .auth-loading p { color: #817a73; font-size: 12px; }
 .landing-hero { padding: 12vh 0 7vh; max-width: 980px; }
@@ -558,9 +555,6 @@ a { color: inherit; text-decoration: none; }
 .login-header, .login-footer { display: flex; align-items: center; justify-content: space-between; position: relative; z-index: 2; }
 .login-brand { font-family: var(--font-serif); font-size: 29px; font-weight: 700; letter-spacing: .12em; }
 .login-brand span { color: #d95a3f; font-size: 9px; vertical-align: super; margin-left: 4px; }
-.login-page .language-switcher { border-color: rgba(255,255,255,.16); background: rgba(8,8,8,.58); backdrop-filter: blur(14px); }
-.login-page .language-switcher button { color: #a9a39a; }
-.login-page .language-switcher button.active { background: #f5f0e8; color: #151311; }
 .login-layout { flex: 1; width: min(100%, 1260px); margin: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 430px); gap: clamp(50px, 9vw, 150px); align-items: center; }
 .login-story { max-width: 580px; animation: login-rise .7s .1s ease-out both; }
 .login-kicker, .login-card-heading p { color: #d96a4f; font-size: 10px; font-weight: 700; letter-spacing: .2em; margin: 0 0 20px; }

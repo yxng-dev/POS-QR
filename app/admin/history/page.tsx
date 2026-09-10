@@ -133,7 +133,7 @@ export default function HistoryPage() {
 
   return <AdminShell active="/admin/history">
     <div className="invoice-page-head">
-      <div><p className="section-kicker">Invoice history</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
+      <div><p className="section-kicker">{tr("Lịch sử hóa đơn", "Rechnungsverlauf")}</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
       <div className="invoice-head-actions">
         <label className="invoice-search"><Search size={15} /><input placeholder={tr("Mã hóa đơn hoặc bàn", "Rechnung oder Tisch")} value={query} onChange={event => setQuery(event.target.value)} /></label>
         <label className="date-filter"><CalendarDays size={15} /><input type="date" value={date} onChange={event => { setDate(event.target.value); setSelected(null); }} /></label>

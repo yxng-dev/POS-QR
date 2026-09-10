@@ -159,9 +159,37 @@ test("unconfigured devices require staff setup and legacy QR routes are removed"
   await expect(page.getByRole("heading",{name:"Tablet chưa được thiết lập"})).toBeVisible();
   await page.getByRole("link",{name:"Thiết lập dành cho nhân viên"}).click();
   await expect(page.getByLabel("Mật khẩu",{exact:true})).toBeVisible();
+  const languageButtons=page.getByRole("group",{name:"Chọn ngôn ngữ"}).getByRole("button");
+  await expect(languageButtons).toHaveCount(2);
+  await expect(languageButtons.nth(0)).toHaveCSS("background-color","rgb(18, 174, 54)");
+  await expect(languageButtons.nth(1)).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+  expect((await languageButtons.nth(0).boundingBox())!.height).toBeLessThan(40);
+  expect((await languageButtons.nth(1).boundingBox())!.height).toBeLessThan(40);
   const response=await page.goto(`/order/${tableToken}`);
   expect(response?.status()).toBe(404);
   expect((await page.request.post("/api/guest/payment-request",{data:{}})).status()).toBe(404);
+});
+
+test("language selection reloads the page and keeps the complete locale", async ({page})=>{
+  await isolateNetwork(page);
+  await page.addInitScript(() => {
+    const loads=Number(sessionStorage.getItem("language-test-loads") ?? "0");
+    sessionStorage.setItem("language-test-loads", String(loads + 1));
+  });
+  await page.goto("/tablet/setup");
+  await expect(page.getByRole("heading",{name:"Thiết lập tablet"})).toBeVisible();
+  const reloaded=page.waitForNavigation({waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:"Chuyển sang tiếng Đức"}).click();
+  await expect(page.getByRole("status")).toContainText("Sprache wird auf Deutsch umgestellt");
+  await reloaded;
+  await expect(page.getByRole("heading",{name:"Tablet einrichten"})).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang","de");
+  expect(await page.evaluate(()=>localStorage.getItem("humami-locale"))).toBe("de");
+  await expect.poll(()=>page.evaluate(()=>sessionStorage.getItem("language-test-loads"))).toBe("2");
+  expect(await page.evaluate(()=>(performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type)).toBe("reload");
+  await page.goto("/tablet");
+  await expect(page.getByRole("heading",{name:"Tablet noch nicht eingerichtet"})).toBeVisible();
+  await expect(page.getByRole("link",{name:"Einrichtung für Personal"})).toBeVisible();
 });
 
 test("tablet menu failures never display demo dishes and can retry an empty catalog", async ({page})=>{

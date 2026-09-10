@@ -6,7 +6,8 @@ import { ArrowRight, BellRing, ChefHat, CircleCheckBig, ClipboardList, Clock3, F
 import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { tabletClient as supabase } from "@/lib/tablet-client";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
-import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { LanguagePlugin } from "@/components/language-plugin";
 import styles from "./guest-menu.module.css";
 import { GuestDialog } from "./guest-dialog";
 
@@ -213,7 +214,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   const isCurrentSession = () => demo || (Boolean(boundSession) && bindingRef.current?.id === boundSession?.id && bindingRef.current?.nonce === boundSession?.nonce);
 
   function add(item: MenuItem) {
-    if (!canOrder) { setToast(cooldownSeconds ? `Vòng tiếp theo sau ${clock(cooldownSeconds)}` : "Hiện chưa thể gọi món"); return; }
+    if (!canOrder) { setToast(cooldownSeconds ? (locale === "vi" ? `Vòng tiếp theo sau ${clock(cooldownSeconds)}` : `Nächste Runde in ${clock(cooldownSeconds)}`) : locale === "vi" ? "Hiện chưa thể gọi món" : "Bestellungen sind derzeit nicht möglich"); return; }
     if (item.item_type !== "DRINK" && roundLimit && countedQuantity >= roundLimit) { setToast(locale === "vi" ? `Đã đủ ${roundLimit} món ăn. Đồ uống không tính vào giới hạn vòng.` : `${roundLimit} Speisen erreicht. Getränke zählen nicht zum Rundenlimit.`); return; }
     setCart((current) => {
       const found = current.find((line) => line.item.id === item.id);
@@ -238,7 +239,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
     setSubmitting(true);
     try {
       if (!demo) {
-        if (!boundSession) throw new Error("Tablet chưa có phiên bàn.");
+        if (!boundSession) throw new Error(locale === "vi" ? "Tablet chưa có phiên bàn." : "Das Tablet hat keine aktive Tischsitzung.");
         const items = cart.map(line => ({ menu_item_id: line.item.id, quantity: line.quantity, note: line.note.trim() || null }));
         const fingerprint = JSON.stringify({ session: boundSession.id, items });
         let saved: { id?: string; fingerprint?: string } = {};
@@ -478,7 +479,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
         <div className={styles.panelBody}>
           <button className={styles.categoryChoice} aria-pressed={active === "all"} onClick={() => { setActive("all"); setFoodFilter("all"); closePanel(); }}>{tr("Tất cả", "Alle")}<small>{guestTypeMenu.length}</small></button>
           {menuCategories.map(category => <button key={category.id} className={styles.categoryChoice} aria-pressed={active === category.id} onClick={() => { setActive(category.id); setFoodFilter("all"); closePanel(); }}>{nameOfCategory(category)}<small>{guestTypeMenu.filter(item => item.category_id === category.id).length}</small></button>)}
-          <div className={styles.settings}><span>{tr("Ngôn ngữ", "Sprache")}</span><LanguageSwitcher /></div><div className={styles.settings}><Link href="/tablet/setup">{tr("Thiết lập tablet · Nhân viên", "Tablet einrichten · Personal")}</Link></div>
+          <div className={styles.settings}><span>{tr("Ngôn ngữ", "Sprache")}</span><LanguagePlugin /></div><div className={styles.settings}><Link href="/tablet/setup">{tr("Thiết lập tablet · Nhân viên", "Tablet einrichten · Personal")}</Link></div>
         </div>
       </GuestDialog>}
 

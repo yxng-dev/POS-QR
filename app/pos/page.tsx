@@ -6,7 +6,8 @@ import {
   ArrowLeft, ArrowRightLeft, Banknote, Check, CircleDollarSign, ClipboardPlus, CreditCard, Grid2X2, LogOut,
   Minus, Plus, Printer, Search, ShoppingCart, Sparkles, Split, Trash2, Utensils, X,
 } from "lucide-react";
-import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { LanguagePlugin } from "@/components/language-plugin";
 import { supabase } from "@/lib/supabase";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 import { activeOrderItems, draftMenuItems, initialPosTable } from "@/lib/pos-domain";
@@ -702,11 +703,11 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       <main className="pos-shell pos-floor-shell">
         <header className="pos-topbar">
           <div><span className="pos-brand">HUMAMI</span><span className="pos-mode">POINT OF SALE</span></div>
-          <div className="pos-user"><LanguageSwitcher /><span>{staff?.name} · {staff?.role}</span><button onClick={signOut}><LogOut size={16} /></button></div>
+          <div className="pos-user"><LanguagePlugin /><span>{staff?.name} · {staff?.role}</span><button onClick={signOut}><LogOut size={16} /></button></div>
         </header>
         <section className="pos-table-page">
           <div className="pos-page-head">
-            <div><p className="section-kicker">Floor map</p><h1>{tr("Quản lý bàn", "Tischverwaltung")}</h1></div>
+            <div><p className="section-kicker">{tr("Sơ đồ bàn", "Tischplan")}</p><h1>{tr("Quản lý bàn", "Tischverwaltung")}</h1></div>
             <div className="pos-table-stats"><span><b>{operationsError === "tables" ? "—" : tables.length}</b>{tr("Tổng", "Gesamt")}</span><span><b>{operationsError === "tables" ? "—" : available}</b>{tr("Trống", "Frei")}</span><span><b>{operationsError === "tables" ? "—" : occupied}</b>{tr("Phục vụ", "Bedienung")}</span><span><b>{operationsError === "tables" ? "—" : paying}</b>{tr("Chờ dọn", "Reinigung")}</span></div>
           </div>
           {operationsError && <div className="pos-load-error" role="alert">
@@ -734,7 +735,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
         </section>
         {openingTable && !operationsError && <div className="modal-backdrop" onClick={() => setOpeningTable(null)}>
           <section className="pos-checkout-modal pos-open-table-modal" onClick={event => event.stopPropagation()}>
-            <header><div><p>TABLE SESSION</p><h2>{tr("Mở bàn", "Tisch öffnen")} {openingTable.label || openingTable.number}</h2></div><button onClick={() => setOpeningTable(null)}><X size={18} /></button></header>
+            <header><div><p>{tr("PHIÊN BÀN", "TISCHSITZUNG")}</p><h2>{tr("Mở bàn", "Tisch öffnen")} {openingTable.label || openingTable.number}</h2></div><button onClick={() => setOpeningTable(null)}><X size={18} /></button></header>
             {!buffetGuestTypes.length || !buffetTimeSlots.length ? <div className="open-table-config-missing"><b>{tr("Chưa có cấu hình buffet", "Buffet noch nicht konfiguriert")}</b><span>{tr("Vào Cấu hình → Giá buffet để thêm nhóm khách, khung giờ và bảng giá.", "Unter Einstellungen → Buffetpreise Gruppen, Zeitfenster und Preise anlegen.")}</span></div> : <>
               <label className="pos-open-time-slot"><span>{tr("Khung giá", "Preiszeitfenster")}</span><select value={openingTimeSlotId} onChange={event => setOpeningTimeSlotId(event.target.value)}><option value="">{tr("Tự động theo giờ quán", "Automatisch nach Restaurantzeit")}{automaticTimeSlot ? ` · ${locale === "de" ? automaticTimeSlot.name_de || automaticTimeSlot.name_vi : automaticTimeSlot.name_vi}` : ` · ${tr("đang đồng bộ…", "wird synchronisiert…")}`}</option>{buffetTimeSlots.map(slot => <option value={slot.id} key={slot.id}>{locale === "de" ? slot.name_de || slot.name_vi : slot.name_vi} · {slot.start_time.slice(0, 5)}–{slot.end_time.slice(0, 5)}</option>)}</select></label>
               <div className="pos-open-guest-list">{buffetGuestTypes.map(guestType => {
@@ -757,7 +758,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     <main className="pos-shell pos-order-shell">
       <header className="pos-topbar">
         <div className="pos-order-title"><button onClick={() => router.push("/tables")}><ArrowLeft size={18} /></button><span><small>{tr("Đang phục vụ", "In Bedienung")}</small><b>{tr("Bàn", "Tisch")} {selectedTable.label || selectedTable.number}</b></span></div>
-        <div className="pos-user"><LanguageSwitcher /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
+        <div className="pos-user"><LanguagePlugin /><span>{staff?.name}</span><button onClick={signOut}><LogOut size={16} /></button></div>
       </header>
       <div className="pos-workspace">
         <section className="pos-menu-panel">
@@ -855,7 +856,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       </div>}
       {tableAction && <div className="pos-checkout-backdrop" onClick={() => setTableAction(null)}>
         <section className="pos-checkout-modal pos-table-action-modal" onClick={event => event.stopPropagation()}>
-          <header><div><p>TABLE ACTION · #{selectedOrder?.order_number}</p><h2>{tableAction === "transfer" ? tr("Chuyển bàn", "Tisch wechseln") : tr("Tách món", "Artikel teilen")}</h2></div><button onClick={() => setTableAction(null)}><X size={18} /></button></header>
+          <header><div><p>{tr("THAO TÁC BÀN", "TISCHAKTION")} · #{selectedOrder?.order_number}</p><h2>{tableAction === "transfer" ? tr("Chuyển bàn", "Tisch wechseln") : tr("Tách món", "Artikel teilen")}</h2></div><button onClick={() => setTableAction(null)}><X size={18} /></button></header>
           {tableAction === "split" && <div className="pos-split-items">
             <span>{tr("Chọn các món chuyển sang bàn khác", "Gerichte zum Verschieben auswählen")}</span>
             <div>{selectedOrder?.order_items.filter(line => line.custom_item_type !== "BUFFET").map(line => {
@@ -878,7 +879,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       </div>}
       {checkoutOpen && <div className="pos-checkout-backdrop" onClick={() => void closeCheckout()}>
         <section className="pos-checkout-modal" onClick={event => event.stopPropagation()}>
-          <header><div><p>CHECKOUT · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => void closeCheckout()}><X size={18} /></button></header>
+          <header><div><p>{tr("THANH TOÁN", "KASSIEREN")} · #{selectedOrder?.order_number}</p><h2>{tr("Thanh toán", "Bezahlen")}</h2></div><button onClick={() => void closeCheckout()}><X size={18} /></button></header>
           <div className="pos-payment-methods">
             <button className={paymentMethod === "cash" ? "active" : ""} onClick={() => setPaymentMethod("cash")}><Banknote size={21} /><span>{tr("Tiền mặt", "Bar")}</span></button>
             <button className={paymentMethod === "card" ? "active" : ""} onClick={() => setPaymentMethod("card")}><CreditCard size={21} /><span>{tr("Thẻ", "Karte")}</span></button>

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowRight, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { LanguagePlugin } from "@/components/language-plugin";
 import { homeForRole } from "@/lib/role-routes";
 
 export default function LoginPage() {
@@ -67,7 +68,7 @@ export default function LoginPage() {
       <div className="login-image" aria-hidden="true" />
       <header className="login-header">
         <Link className="login-brand" href="/login">HUMAMI<span>●</span></Link>
-        <LanguageSwitcher />
+        <LanguagePlugin />
       </header>
       <section className="login-layout">
         <div className="login-story">
@@ -81,16 +82,16 @@ export default function LoginPage() {
             <div><p>HUMAMI TEAM</p><h2>{t("login")}</h2></div>
           </div>
           <label className="login-field">
-            <span>Username</span>
+            <span>{t("username")}</span>
             <div><UserRound size={17} /><input autoFocus autoComplete="username" required placeholder="admin" value={username} onChange={(e) => setUsername(e.target.value)} /></div>
           </label>
           <label className="login-field">
             <span>{t("password")}</span>
-            <div><LockKeyhole size={17} /><input type={showPassword ? "text" : "password"} autoComplete="current-password" required placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+            <div><LockKeyhole size={17} /><input type={showPassword ? "text" : "password"} autoComplete="current-password" required placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} /><button type="button" aria-label={showPassword ? t("hidePassword") : t("showPassword")} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
           </label>
           {message && <p className="login-error">{message}</p>}
           <button className="login-submit" disabled={loading || checking}>{checking ? "..." : loading ? t("signingIn") : t("login")}<ArrowRight size={17} /></button>
-          <p className="login-note">Quyền truy cập được mở tự động theo vai trò tài khoản.</p>
+          <p className="login-note">{t("accessByRole")}</p>
         </form>
       </section>
       <footer className="login-footer"><span>HUMAMI SUSHI BAR</span><span>SAIGON · 2026</span></footer>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BellRing } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useI18n } from "@/lib/i18n";
 import styles from "./push-notification-settings.module.css";
 
 type PaymentRequestRow = {
@@ -37,6 +38,8 @@ function playAlertTone() {
 }
 
 export function PaymentRequestListener() {
+  const { locale } = useI18n();
+  const tr = (vi: string, de: string) => locale === "de" ? de : vi;
   const [request, setRequest] = useState<PaymentRequestRow | null>(null);
   const seen = useRef(new Set<string>());
 
@@ -69,7 +72,7 @@ export function PaymentRequestListener() {
 
   return <aside className={styles.adminToast} role="alert">
     <span><BellRing size={20} /></span>
-    <div><b>Bàn {request.table_number} yêu cầu thanh toán</b><small>{request.guest_count > 0 ? `${request.guest_count} khách đang chờ nhân viên` : "Khách đang chờ nhân viên"}</small></div>
-    <button onClick={openTable} aria-label={`Mở bàn ${request.table_number}`}><ArrowRight size={17} /></button>
+    <div><b>{tr(`Bàn ${request.table_number} yêu cầu thanh toán`, `Tisch ${request.table_number} möchte bezahlen`)}</b><small>{request.guest_count > 0 ? tr(`${request.guest_count} khách đang chờ nhân viên`, `${request.guest_count} Gäste warten auf das Personal`) : tr("Khách đang chờ nhân viên", "Gäste warten auf das Personal")}</small></div>
+    <button onClick={openTable} aria-label={tr(`Mở bàn ${request.table_number}`, `Tisch ${request.table_number} öffnen`)}><ArrowRight size={17} /></button>
   </aside>;
 }

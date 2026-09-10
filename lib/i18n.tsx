@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
 
 export type Locale = "vi" | "de";
 type Dictionary = Record<string, string>;
@@ -14,6 +14,10 @@ const dictionaries: Record<Locale, Dictionary> = {
     staffOnly: "Dành cho nhân viên",
     welcomeBack: "Chào mừng trở lại.",
     password: "Mật khẩu",
+    username: "Tên đăng nhập",
+    showPassword: "Hiện mật khẩu",
+    hidePassword: "Ẩn mật khẩu",
+    accessByRole: "Quyền truy cập được mở tự động theo vai trò tài khoản.",
     signingIn: "Đang đăng nhập…",
     invalidLogin: "Email hoặc mật khẩu chưa đúng.",
     noPermission: "Tài khoản này chưa được cấp quyền nhân viên.",
@@ -35,6 +39,10 @@ const dictionaries: Record<Locale, Dictionary> = {
     staffOnly: "Für Mitarbeitende",
     welcomeBack: "Willkommen zurück.",
     password: "Passwort",
+    username: "Benutzername",
+    showPassword: "Passwort anzeigen",
+    hidePassword: "Passwort ausblenden",
+    accessByRole: "Der Zugriff wird automatisch anhand Ihrer Kontorolle freigeschaltet.",
     signingIn: "Anmeldung läuft…",
     invalidLogin: "E-Mail oder Passwort ist nicht korrekt.",
     noPermission: "Dieses Konto hat noch keine Mitarbeiterberechtigung.",
@@ -78,6 +86,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new Event("humami-locale-change"));
   }
 
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   const value = useMemo(() => ({
     locale,
     setLocale,
@@ -91,14 +103,4 @@ export function useI18n() {
   const context = useContext(I18nContext);
   if (!context) throw new Error("useI18n must be used inside I18nProvider");
   return context;
-}
-
-export function LanguageSwitcher() {
-  const { locale, setLocale } = useI18n();
-  return (
-    <div className="language-switcher" aria-label="Language / Sprache">
-      <button className={locale === "vi" ? "active" : ""} onClick={() => setLocale("vi")}>VI</button>
-      <button className={locale === "de" ? "active" : ""} onClick={() => setLocale("de")}>DE</button>
-    </div>
-  );
 }

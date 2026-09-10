@@ -6,7 +6,8 @@ import { createClient } from "@supabase/supabase-js";
 import { LockKeyhole, Tablet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { tabletStorageKey } from "@/lib/tablet-client";
-import { LanguageSwitcher, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { LanguagePlugin } from "@/components/language-plugin";
 import styles from "./setup.module.css";
 
 type TableRow = { id: string; number: string; label: string | null; status: string };
@@ -74,7 +75,7 @@ export default function TabletSetup() {
   }
 
   return <main className={styles.page}><section className={styles.card}>
-    <header><Tablet size={28} /><LanguageSwitcher /></header>
+    <header><Tablet size={28} /><LanguagePlugin /></header>
     <h1>{tr("Thiết lập tablet", "Tablet einrichten")}</h1>
     <p>{tr("Chỉ nhân viên được gán hoặc đổi bàn. Tài khoản nhân viên sẽ đăng xuất khỏi trình duyệt này trước khi bàn giao cho khách.", "Nur das Personal darf den Tisch zuweisen oder ändern. Vor der Übergabe werden Personal-Konten in diesem Browser abgemeldet.")}</p>
     {!verified ? <form onSubmit={login}>

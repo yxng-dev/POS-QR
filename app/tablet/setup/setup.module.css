@@ -6,7 +6,7 @@
 .card form { display: grid; gap: 18px; margin: 24px 0; }
 .card label { display: grid; gap: 8px; font-size: 14px; }
 .card input,.card select { min-height: 48px; padding: 10px 12px; border: 1px solid #ccd8ce; border-radius: 7px; width: 100%; background: #fff; color: #243c2a; }
-.card button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 7px; border: 0; background: #12ae36; color: #fff; cursor: pointer; }
-.card button:disabled { opacity: .5; }
+.card form > button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 7px; border: 0; background: #12ae36; color: #fff; cursor: pointer; }
+.card form > button:disabled { opacity: .5; }
 .card a { display: block; text-align: center; font-size: 13px; color: #447b50; text-decoration: underline; }
 .card .error { color: #b53e29; }

@@ -1,0 +1,108 @@
+.plugin {
+  display: inline-grid;
+  grid-template-columns: 18px repeat(2, 34px);
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px;
+  border: 1px solid rgba(28, 25, 23, .12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 5px 18px rgba(28, 25, 23, .08);
+  color: #817a73;
+  isolation: isolate;
+}
+
+.icon {
+  margin-left: 2px;
+  color: #8b857e;
+}
+
+.plugin .option {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  max-width: 34px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+  color: #77716a;
+  font: 700 10px/1 var(--font-sans), sans-serif;
+  cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+
+.plugin .option:hover:not(:disabled) {
+  background: #eef7ef;
+  color: #087c25;
+  transform: translateY(-1px);
+}
+
+.plugin .option[data-active="true"] {
+  background: #12ae36;
+  color: #fff;
+  box-shadow: 0 5px 12px rgba(18, 174, 54, .24);
+}
+
+.plugin .option:focus-visible {
+  outline: 2px solid #087c25;
+  outline-offset: 2px;
+}
+
+.plugin .option:disabled {
+  cursor: wait;
+}
+
+.transition {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(250, 250, 250, .78);
+  backdrop-filter: blur(5px);
+  animation: fadeIn .16s ease-out both;
+}
+
+.transition > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 17px;
+  border: 1px solid rgba(28, 25, 23, .1);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 44px rgba(28, 25, 23, .14);
+  color: #242827;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.transition svg {
+  color: #12ae36;
+  animation: spin .7s linear infinite;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin .option, .transition, .transition svg { animation: none; transition: none; }
+}
