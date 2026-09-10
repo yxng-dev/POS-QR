@@ -43,19 +43,19 @@
 }
 
 .plugin .option:hover:not(:disabled) {
-  background: #eef7ef;
-  color: #087c25;
+  background: #fff1e9;
+  color: #c84408;
   transform: translateY(-1px);
 }
 
 .plugin .option[data-active="true"] {
-  background: #12ae36;
+  background: #f45108;
   color: #fff;
-  box-shadow: 0 5px 12px rgba(18, 174, 54, .24);
+  box-shadow: 0 5px 12px rgba(244, 81, 8, .24);
 }
 
 .plugin .option:focus-visible {
-  outline: 2px solid #087c25;
+  outline: 2px solid #c84408;
   outline-offset: 2px;
 }
 
@@ -90,7 +90,7 @@
 }
 
 .transition svg {
-  color: #12ae36;
+  color: #f45108;
   animation: spin .7s linear infinite;
 }
 

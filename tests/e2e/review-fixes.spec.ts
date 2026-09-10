@@ -181,7 +181,7 @@ test("unconfigured devices require staff setup and legacy QR routes are removed"
   await expect(page.locator('a[href="/tablet"]')).toHaveCount(0);
   const languageButtons=page.getByRole("group",{name:"Chọn ngôn ngữ"}).getByRole("button");
   await expect(languageButtons).toHaveCount(2);
-  await expect(languageButtons.nth(0)).toHaveCSS("background-color","rgb(18, 174, 54)");
+  await expect(languageButtons.nth(0)).toHaveCSS("background-color","rgb(244, 81, 8)");
   await expect(languageButtons.nth(1)).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
   expect((await languageButtons.nth(0).boundingBox())!.height).toBeLessThan(40);
   expect((await languageButtons.nth(1).boundingBox())!.height).toBeLessThan(40);
