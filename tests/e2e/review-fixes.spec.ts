@@ -160,6 +160,7 @@ test("unconfigured devices require staff setup and legacy QR routes are removed"
   await expect(page.getByRole("heading",{name:"Tablet chưa được thiết lập"})).toBeVisible();
   await page.getByRole("link",{name:"Thiết lập dành cho nhân viên"}).click();
   await expect(page.getByLabel("Mật khẩu",{exact:true})).toBeVisible();
+  await expect(page.locator('a[href="/tablet"]')).toHaveCount(0);
   const languageButtons=page.getByRole("group",{name:"Chọn ngôn ngữ"}).getByRole("button");
   await expect(languageButtons).toHaveCount(2);
   await expect(languageButtons.nth(0)).toHaveCSS("background-color","rgb(18, 174, 54)");
@@ -247,7 +248,7 @@ test("staff provisioning keeps the selected table and does not allow returning t
   await page.getByLabel("Mật khẩu",{exact:true}).fill("test-only-password");
   await page.getByRole("button",{name:"Xác thực nhân viên"}).click();
   await expect(page.getByLabel("Bàn sử dụng")).toHaveValue(secondTableToken);
-  await expect(page.getByRole("link",{name:"Quay lại màn hình khách hiện tại"})).toHaveCount(0);
+  await expect(page.locator('a[href="/tablet"]')).toHaveCount(0);
   await page.getByLabel("Tên thiết bị").fill("Tablet bàn 02");
   await page.getByRole("button",{name:"Lưu & mở chế độ khách"}).click();
   await expect(page).toHaveURL(/\/tablet$/);

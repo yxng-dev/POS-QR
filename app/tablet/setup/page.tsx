@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { LockKeyhole, Tablet } from "lucide-react";
@@ -93,6 +92,5 @@ export default function TabletSetup() {
       <button disabled={busy || !tableId || !name.trim()}>{busy ? "…" : tr("Lưu & mở chế độ khách", "Speichern & Gastmodus öffnen")}</button>
     </form>}
     {error && <p className={styles.error} role="alert">{error}</p>}
-    {!verified && <Link href="/tablet" onClick={() => void authRef.current?.auth.signOut({ scope: "local" })}>{tr("Quay lại màn hình khách hiện tại", "Zur aktuellen Gastansicht")}</Link>}
   </section></main>;
 }
