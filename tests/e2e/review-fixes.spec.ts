@@ -72,7 +72,9 @@ const deviceToken = "ab".repeat(32);
 const tabletState = () => ({ state: "open", table_number: "01", table_status: "occupied", session_id: sessionId, session_nonce: nonce,
   guest_count: 2, round_item_limit: 10, expires_at: new Date(Date.now() + 3600_000).toISOString(), server_time: new Date().toISOString(), items: [] });
 async function seedTablet(page: Page) {
-  await page.addInitScript(token => localStorage.setItem("humami-tablet-device", token), deviceToken);
+  await page.addInitScript(token => {
+    if (!sessionStorage.getItem("humami-tablet-device")) sessionStorage.setItem("humami-tablet-device", token);
+  }, deviceToken);
 }
 
 for (const size of [{width:390,height:844}, {width:1024,height:768}]) {
@@ -156,8 +158,10 @@ test("tablet session turnover and revocation clear the old cart", async ({page})
 
 test("unconfigured devices require staff setup and legacy QR routes are removed", async ({page})=>{
   await isolateNetwork(page);
+  await page.addInitScript(token=>localStorage.setItem("humami-tablet-device",token),deviceToken);
   await page.goto("/tablet");
   await expect(page.getByRole("heading",{name:"Tablet chưa được thiết lập"})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toBeNull();
   await page.getByRole("link",{name:"Thiết lập dành cho nhân viên"}).click();
   await expect(page.getByLabel("Mật khẩu",{exact:true})).toBeVisible();
   await expect(page.locator('a[href="/tablet"]')).toHaveCount(0);
@@ -229,9 +233,13 @@ test("tablet requests never inherit a staff session and payment clears the cart"
   await expect(page.getByRole("button",{name:"Gọi thanh toán",exact:true})).toBeDisabled();
 });
 
-test("staff provisioning keeps the selected table and does not allow returning to the old guest table", async ({page})=>{
+test("staff provisioning gives separate browser tabs separate table tokens", async ({page})=>{
   await isolateNetwork(page);
   await seedTablet(page);
+  await page.addInitScript(({tableId,token}) => localStorage.setItem(`humami-tablet-device:${tableId}`,token), {tableId:tableToken,token:deviceToken});
+  const tableOneTab=await page.context().newPage();
+  await tableOneTab.goto("/tablet/setup");
+  await tableOneTab.evaluate(token=>sessionStorage.setItem("humami-tablet-device",token),deviceToken);
   const user={id:"50000000-0000-4000-8000-000000000001",email:"test@staff.invalid",role:"authenticated",aud:"authenticated",app_metadata:{},user_metadata:{}};
   let configured: Record<string,unknown> | null=null;
   await page.route("http://127.0.0.1:3218/auth/v1/**",route=>route.request().url().includes("token")?route.fulfill({json:{access_token:"test-access",refresh_token:"test-refresh",token_type:"bearer",expires_in:3600,user}}):route.fulfill({json:{}}));
@@ -252,9 +260,18 @@ test("staff provisioning keeps the selected table and does not allow returning t
   await page.getByLabel("Tên thiết bị").fill("Tablet bàn 02");
   await page.getByRole("button",{name:"Lưu & mở chế độ khách"}).click();
   await expect(page).toHaveURL(/\/tablet$/);
-  expect(configured).toMatchObject({p_device_token:deviceToken,p_name:"Tablet bàn 02",p_table_id:secondTableToken});
-  expect(await page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toBe(deviceToken);
+  const configuredRequest = configured as unknown as Record<string,unknown>;
+  expect(configuredRequest).toMatchObject({p_name:"Tablet bàn 02",p_table_id:secondTableToken});
+  const configuredToken = configuredRequest.p_device_token as string;
+  expect(configuredToken).toMatch(/^[0-9a-f]{64}$/);
+  expect(configuredToken).not.toBe(deviceToken);
+  expect(await page.evaluate(()=>sessionStorage.getItem("humami-tablet-device"))).toBe(configuredToken);
+  expect(await page.evaluate(id=>localStorage.getItem(`humami-tablet-device:${id}`),tableToken)).toBe(deviceToken);
+  expect(await page.evaluate(id=>localStorage.getItem(`humami-tablet-device:${id}`),secondTableToken)).toBe(configuredToken);
+  expect(await page.evaluate(()=>localStorage.getItem("humami-tablet-device"))).toBeNull();
+  expect(await tableOneTab.evaluate(()=>sessionStorage.getItem("humami-tablet-device"))).toBe(deviceToken);
   expect(await page.evaluate(()=>Object.keys(localStorage).filter(key=>key.includes("auth-token")||key==="humami-tablet-setup"))).toEqual([]);
+  await tableOneTab.close();
 });
 
 test("POS starts with no saved table and edits only the selected draft row", async ({ page }) => {

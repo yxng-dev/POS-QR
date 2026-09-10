@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, BellRing, ChefHat, CircleCheckBig, ClipboardList, Clock3, FileX2, HandCoins, Menu, Minus, Plus, RefreshCw, Search, ShoppingBag, Trash2, Utensils, X } from "lucide-react";
 import { demoCategories, demoMenu } from "@/lib/demo-data";
-import { tabletClient as supabase } from "@/lib/tablet-client";
+import { tabletClient as supabase, tabletPendingOrderStorageKey } from "@/lib/tablet-client";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import { LanguagePlugin } from "@/components/language-plugin";
@@ -119,7 +119,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
           setFoodFilter("all");
           setSearch("");
           setActiveBuffetGuestTypeId("");
-          try { localStorage.removeItem("humami-tablet-pending-order"); } catch { /* no persisted retry available */ }
+          try { sessionStorage.removeItem(tabletPendingOrderStorageKey); } catch { /* no persisted retry available */ }
         }
         bindingRef.current = nextBinding;
         setBoundSession(nextBinding);
@@ -243,16 +243,16 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
         const items = cart.map(line => ({ menu_item_id: line.item.id, quantity: line.quantity, note: line.note.trim() || null }));
         const fingerprint = JSON.stringify({ session: boundSession.id, items });
         let saved: { id?: string; fingerprint?: string } = {};
-        try { saved = JSON.parse(localStorage.getItem("humami-tablet-pending-order") ?? "{}"); } catch { /* generate a fresh request */ }
+        try { saved = JSON.parse(sessionStorage.getItem(tabletPendingOrderStorageKey) ?? "{}"); } catch { /* generate a fresh request */ }
         const requestId = saved?.fingerprint === fingerprint && saved.id ? saved.id : crypto.randomUUID();
-        localStorage.setItem("humami-tablet-pending-order", JSON.stringify({ id: requestId, fingerprint }));
+        sessionStorage.setItem(tabletPendingOrderStorageKey, JSON.stringify({ id: requestId, fingerprint }));
         const { error } = await supabase.rpc("tablet_operation", {
           p_device_token: deviceToken, p_action: "order", p_idempotency_key: requestId,
           p_expected_session_id: boundSession.id, p_expected_session_nonce: boundSession.nonce, p_items: items,
         });
         if (error) throw error;
         if (bindingRef.current?.id !== boundSession.id || bindingRef.current?.nonce !== boundSession.nonce) return;
-        localStorage.removeItem("humami-tablet-pending-order");
+        sessionStorage.removeItem(tabletPendingOrderStorageKey);
         setNextRoundAt(Date.now() + serverOffsetMs + 10 * 60 * 1000);
         setHistoryRefreshKey(current => current + 1);
       }

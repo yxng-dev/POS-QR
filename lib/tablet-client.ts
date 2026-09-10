@@ -7,3 +7,5 @@ export const tabletClient = createClient(
   { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "humami-tablet-anonymous" } },
 );
 export const tabletStorageKey = "humami-tablet-device";
+export const tabletPendingOrderStorageKey = "humami-tablet-pending-order";
+export const tabletTokenForTableStorageKey = (tableId: string) => `${tabletStorageKey}:${tableId}`;

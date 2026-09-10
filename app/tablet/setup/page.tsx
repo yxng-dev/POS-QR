@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { LockKeyhole, Tablet } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { tabletStorageKey } from "@/lib/tablet-client";
+import { tabletPendingOrderStorageKey, tabletStorageKey, tabletTokenForTableStorageKey } from "@/lib/tablet-client";
 import { useI18n } from "@/lib/i18n";
 import { LanguagePlugin } from "@/components/language-plugin";
 import styles from "./setup.module.css";
@@ -61,13 +61,24 @@ export default function TabletSetup() {
     if (busy || !tableId || !auth) return;
     setBusy(true); setError("");
     try {
-      const existing = localStorage.getItem(tabletStorageKey) ?? "";
+      const tableTokenKey = tabletTokenForTableStorageKey(tableId);
+      const existing = localStorage.getItem(tableTokenKey) ?? "";
       const token = /^[0-9a-f]{64}$/.test(existing) ? existing : Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, "0")).join("");
-      // Fail before provisioning if this browser cannot persist a device credential.
-      localStorage.setItem(tabletStorageKey, token);
+      const previousTabToken = sessionStorage.getItem(tabletStorageKey);
+      // The table credential can persist in this browser, while the active
+      // credential is isolated to this tab. This prevents one table setup from
+      // moving every open tablet tab to the same table.
+      localStorage.setItem(tableTokenKey, token);
+      sessionStorage.setItem(tabletStorageKey, token);
+      localStorage.removeItem(tabletStorageKey);
       const result = await auth.rpc("configure_ordering_tablet", { p_device_token: token, p_table_id: tableId, p_name: name.trim() });
-      if (result.error) throw new Error(tr("Chưa gán được tablet. Kiểm tra quyền nhân viên và migration database.", "Tablet konnte nicht zugewiesen werden. Bitte Berechtigungen und Datenbank prüfen."));
-      localStorage.removeItem("humami-tablet-pending-order");
+      if (result.error) {
+        if (previousTabToken) sessionStorage.setItem(tabletStorageKey, previousTabToken);
+        else sessionStorage.removeItem(tabletStorageKey);
+        throw new Error(tr("Chưa gán được tablet. Kiểm tra quyền nhân viên và migration database.", "Tablet konnte nicht zugewiesen werden. Bitte Berechtigungen und Datenbank prüfen."));
+      }
+      sessionStorage.removeItem(tabletPendingOrderStorageKey);
+      localStorage.removeItem(tabletPendingOrderStorageKey);
       // Never hand a customer the staff session used to provision this device.
       const logout = await supabase.auth.signOut({ scope: "local" });
       if (logout.error) throw new Error(tr("Chưa đăng xuất được tài khoản nhân viên. Chưa bàn giao tablet cho khách.", "Personal-Sitzung konnte nicht beendet werden. Tablet noch nicht übergeben."));
