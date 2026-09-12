@@ -152,10 +152,10 @@ test("tablet session turnover and revocation clear the old cart", async ({page})
   await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>route.fulfill(revoked?{status:400,json:{message:"TABLET_NOT_AUTHORIZED"}}:{json:state}));
   await page.goto("/tablet"); await page.getByLabel("Thêm Test sushi",{exact:true}).click();
   state={...tabletState(),session_id:"90000000-0000-4000-8000-000000000001"};
-  await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden({timeout:10000});
+  await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden({timeout:15000});
   await page.getByLabel("Thêm Test sushi",{exact:true}).click();
   revoked=true;
-  await expect(page.getByRole("heading",{name:"Tablet chưa được cấp quyền"})).toBeVisible({timeout:10000});
+  await expect(page.getByRole("heading",{name:"Tablet chưa được cấp quyền"})).toBeVisible({timeout:15000});
   await expect(page.locator('a[href="/tablet/setup"]')).toHaveCount(0);
   await expect(page.getByRole("button",{name:/Xem giỏ/})).toBeHidden();
 });
@@ -224,6 +224,82 @@ test("tablet menu failures never display demo dishes and can retry an empty cata
   await page.getByRole("button",{name:"Tải lại thực đơn"}).click();
   await expect(page.getByText("Không có món trong danh mục này.")).toBeVisible();
   await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+});
+
+test("tablet polls at ten seconds, pauses hidden tabs and refreshes on return", async ({page})=>{
+  await isolateNetwork(page); await seedTablet(page); await page.clock.install();
+  let reads=0;
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>{
+    reads++;return route.fulfill({json:tabletState()});
+  });
+  await page.goto("/tablet");
+  await expect(page.getByRole("heading",{name:"Test sushi"})).toBeVisible();
+  const initial=reads;
+  await page.clock.runFor(9000);expect(reads).toBe(initial);
+  await page.clock.runFor(1100);await expect.poll(()=>reads).toBe(initial+1);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>"hidden"});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const hiddenReads=reads;
+  await page.clock.runFor(60_000);expect(reads).toBe(hiddenReads);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>"visible"});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(()=>reads).toBe(hiddenReads+1);
+});
+
+test("round deadline enables ordering without waiting for the next database poll", async ({page})=>{
+  await isolateNetwork(page);await seedTablet(page);await page.clock.install();
+  let reads=0;
+  const state={...tabletState(),next_round_at:new Date(Date.now()+5000).toISOString()};
+  await page.route("http://127.0.0.1:3218/rest/v1/rpc/tablet_operation",route=>{
+    reads++;return route.fulfill({json:state});
+  });
+  await page.goto("/tablet");
+  const add=page.getByLabel("Thêm Test sushi",{exact:true});
+  await expect(add).toBeDisabled();
+  const initial=reads;
+  await page.clock.runFor(6100);
+  await expect(add).toBeEnabled();expect(reads).toBe(initial);
+});
+
+test("menu upload resizes to a bounded WebP and rejects unsupported files", async ({page})=>{
+  await isolateNetwork(page);const staff=await mockStaffSession(page);
+  await page.route("http://127.0.0.1:3218/rest/v1/**",route=>{
+    const resource=new URL(route.request().url()).pathname.split("/").pop();
+    return route.fulfill({json:resource==="staff"?staff:resource==="menu_items"?catalog.menu:resource==="categories"?catalog.categories:[]});
+  });
+  let uploaded:Buffer|null=null;
+  await page.route("http://127.0.0.1:3218/storage/v1/object/menu-images/**",async route=>{
+    expect(route.request().url()).toMatch(/\.webp$/);
+    // Supabase sends multipart form data, including the converted WebP.
+    uploaded=route.request().postDataBuffer();
+    await route.fulfill({json:{Key:"menu-images/test.webp"}});
+  });
+  await page.goto("/admin");await page.getByRole("button",{name:"Thêm món",exact:true}).click();
+  const imageData=await page.evaluate(()=>{
+    const canvas=document.createElement("canvas");canvas.width=3000;canvas.height=2000;
+    const ctx=canvas.getContext("2d")!;ctx.fillStyle="#f45108";ctx.fillRect(0,0,3000,2000);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  const input=page.locator('input[type="file"]');
+  await input.setInputFiles({name:"photo.png",mimeType:"image/png",buffer:Buffer.from(imageData,"base64")});
+  await expect(page.getByLabel("Image URL",{exact:true})).toHaveValue(/\.webp$/);
+  expect(uploaded).not.toBeNull();expect(uploaded!.length).toBeLessThan(513*1024);
+  // Verify actual decoded dimensions of the multipart file rather than its name.
+  const bytes=uploaded!;
+  const start=bytes.indexOf(Buffer.from("RIFF"));
+  expect(start).toBeGreaterThan(0);
+  const length=bytes.readUInt32LE(start+4)+8;
+  const dimensions=await page.evaluate(async base64=>{
+    const blob=await (await fetch(`data:image/webp;base64,${base64}`)).blob();
+    const bitmap=await createImageBitmap(blob);const size=[bitmap.width,bitmap.height];bitmap.close();return size;
+  },bytes.subarray(start,start+length).toString("base64"));
+  expect(dimensions).toEqual([1280,853]);
+  await input.setInputFiles({name:"script.svg",mimeType:"image/svg+xml",buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')});
+  await expect(page.locator(".menu-edit-modal .order-note")).toContainText("JPEG, PNG, WebP hoặc AVIF");
 });
 
 test("tablet requests never inherit a staff session and payment clears the cart", async ({page})=>{

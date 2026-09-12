@@ -16,7 +16,7 @@ test("database migrations and transactional POS regressions", async t => {
       $$select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select '{}'::jsonb$$;
     grant usage on schema auth to authenticated;
-    create table storage.buckets (id text primary key, name text, public boolean);
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
     create table storage.objects (id uuid primary key, bucket_id text);
     alter table storage.objects enable row level security;
     create publication supabase_realtime;
@@ -222,6 +222,10 @@ test("database migrations and transactional POS regressions", async t => {
     const before = await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items");
     await db.exec(await readFile(new URL("202609090001_tablet_ordering.sql", root), "utf8"));
     await db.exec(await readFile(new URL("202609090002_retire_guest_codes.sql", root), "utf8"));
+    for (const file of (await readdir(root)).filter(file => file.endsWith(".sql") && file >= "202609100001").sort()) {
+      try { await db.exec(await readFile(new URL(file, root), "utf8")); }
+      catch (error) { throw new Error(`Migration ${file}: ${error.message}`, { cause: error }); }
+    }
     assert.deepEqual(await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items"), before);
     assert.equal((await scalar("select count(*)::int n from information_schema.columns where table_schema='public' and column_name='guest_access_code'")).n, 0);
     const endpoints = (await db.query("select p.oid::regprocedure::text signature,has_function_privilege('anon',p.oid,'EXECUTE') a,has_function_privilege('authenticated',p.oid,'EXECUTE') b from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('get_guest_qr_state','place_guest_qr_order','get_guest_order_status','request_guest_session_payment','request_guest_service')")).rows;
@@ -263,6 +267,26 @@ test("database migrations and transactional POS regressions", async t => {
       assert.equal(next.result.items.reduce((sum,row)=>sum+row.quantity,0),1);
       await assert.rejects(db.query("select public.tablet_operation($1,'state')",["cd".repeat(32)]), /TABLET_NOT_AUTHORIZED/);
     });
+  });
+  await t.test("tablet state succeeds in a read-only transaction and expiration does not write or lock", async () => {
+    const before = await scalar("select to_jsonb(s) data from public.dining_sessions s where id=$1", [tabletSession.id]);
+    await asGuest(async () => {
+      await db.exec("begin read only");
+      try {
+        assert.equal((await operate()).result.session_id, tabletSession.id);
+        assert.equal((await scalar("select count(*)::int n from pg_locks where locktype='advisory' and pid=pg_backend_pid()")).n, 0);
+      } finally { await db.exec("rollback"); }
+      await assert.rejects(db.query("select public.get_tablet_state($1)", [token]), /permission denied/);
+    });
+    assert.deepEqual(await scalar("select to_jsonb(s) data from public.dining_sessions s where id=$1", [tabletSession.id]), before);
+    await db.query("update public.dining_sessions set expires_at=now()-interval '1 second' where id=$1", [tabletSession.id]);
+    await asGuest(async () => {
+      await db.exec("begin read only");
+      try { assert.equal((await operate()).result.state, "ordering_locked"); }
+      finally { await db.exec("rollback"); }
+    });
+    assert.equal((await scalar("select ordering_locked_at from public.dining_sessions where id=$1", [tabletSession.id])).ordering_locked_at, null);
+    await db.query("update public.dining_sessions set expires_at=$2 where id=$1", [tabletSession.id, before.data.expires_at]);
   });
   await t.test("tablet calls staff without locking ordering, rate limits and acknowledges safely", async () => {
     let request;
@@ -310,4 +334,47 @@ test("database migrations and transactional POS regressions", async t => {
     await asGuest(async () => { for(const action of ["state","order","service","payment"]) await assert.rejects(operate(action), /TABLET_NOT_AUTHORIZED/); });
   });
 
+  await t.test("sales report includes more than 1000 invoices, excludes voids, and respects local date boundaries", async () => {
+    const order = await openOrder();
+    await db.query(`with bills as (
+      insert into public.invoices(order_id,session_id,table_id,subtotal,total,payment_method,created_by,paid_at)
+      select $1,$2,$3,100,100,case when n % 2=0 then 'cash'::public.payment_method else 'card'::public.payment_method end,
+        $4,'2025-06-01 22:30:00+00'::timestamptz from generate_series(1,1005) n returning id
+    ) insert into public.invoice_items(invoice_id,item_name,quantity,unit_price,line_total)
+      select id,'Report item',1,100,100 from bills`, [order.id,order.session_id,order.table_id,admin]);
+    await db.query("update public.invoices set voided_at=now() where id=(select id from public.invoices where order_id=$1 and payment_method='card' limit 1)", [order.id]);
+    const args = ['2025-06-01T22:00:00Z', '2025-06-02T22:00:00Z', 'Europe/Berlin'];
+    const { report } = await scalar("select public.get_sales_report($1,$2,$3,false) report", args);
+    assert.equal(report.invoice_count,1004);
+    assert.equal(report.revenue,100400);
+    assert.equal(report.cash,50200);
+    assert.equal(report.card,50200);
+    assert.equal(report.average,100);
+    assert.deepEqual(report.buckets,[{label:'02.06',value:100400}]);
+    assert.deepEqual(report.topItems,[{name:'Report item',quantity:1004,revenue:100400}]);
+    const hourly = (await scalar("select public.get_sales_report($1,$2,$3,true) report",args)).report;
+    assert.deepEqual(hourly.buckets,[{label:'00',value:100400}]);
+    const empty=(await scalar("select public.get_sales_report('2025-06-01','2025-06-01 22:00+00','UTC',false) report")).report;
+    assert.equal(empty.invoice_count,0); assert.deepEqual(empty.topItems,[]);
+    await asGuest(() => assert.rejects(db.query("select public.get_sales_report($1,$2,$3,false)",args), /permission denied/));
+    await db.query("update public.staff set is_active=false where id=$1",[admin]);
+    try { await assert.rejects(db.query("select public.get_sales_report($1,$2,$3,false)",args), /Staff access required/); }
+    finally { await db.query("update public.staff set is_active=true where id=$1",[admin]); }
+  });
+  await t.test("cached guest catalog keeps every assignment beyond REST row caps and excludes unavailable dishes", async () => {
+    const { id: guestType } = await scalar("select id from public.buffet_guest_types where is_active order by sort_order limit 1");
+    await db.query(`with dishes as (
+      insert into public.menu_items(category_id,name,price)
+      select $1,'Bulk dish ' || n,100 from generate_series(1,1005) n returning id
+    ) insert into public.buffet_guest_type_menu_items(guest_type_id,menu_item_id) select $2,id from dishes`,[category,guestType]);
+    const hidden = await scalar("insert into public.menu_items(category_id,name,price,is_available) values ($1,'Hidden dish',100,false) returning id",[category]);
+    await asGuest(async () => {
+      const { catalog } = await scalar("select public.get_guest_menu() catalog");
+      const bulk = catalog.menu.filter(item => item.name.startsWith('Bulk dish '));
+      assert.equal(bulk.length,1005);
+      assert.ok(bulk.every(item=>item.buffet_guest_type_ids.includes(guestType)));
+      assert.ok(!catalog.menu.some(item=>item.id===hidden.id));
+      assert.equal(catalog.menu[0].created_at,undefined);
+    });
+  });
 });

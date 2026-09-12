@@ -9,6 +9,8 @@ import { useI18n } from "@/lib/i18n";
 import { LanguagePlugin } from "@/components/language-plugin";
 import styles from "./guest-menu.module.css";
 import { GuestDialog } from "./guest-dialog";
+import { GuestCountdown } from "./guest-countdown";
+import { MenuImage } from "@/components/menu-image";
 
 type CartLine = { item: MenuItem; quantity: number; note: string };
 type GuestOrderState = "available" | "not_open" | "open" | "ordering_locked" | "payment_pending" | "paying" | "cleaning" | "paid" | "invalid";
@@ -81,13 +83,18 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
     if (demo) return;
     let active = true;
     let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let retryMs = 10_000;
+    const controller = new AbortController();
     const refreshState = async () => {
-      if (inFlight) return;
+      if (inFlight || !active || document.visibilityState !== "visible") return;
+      clearTimeout(timer);
       inFlight = true;
       try {
-        const { data, error } = await supabase.rpc("tablet_operation", { p_device_token: deviceToken, p_action: "state" });
+        const { data, error } = await supabase.rpc("tablet_operation", { p_device_token: deviceToken, p_action: "state" }).abortSignal(controller.signal);
         if (!active) return;
         if (error || !data) {
+          retryMs = Math.min(retryMs * 2, 60_000);
           setUnauthorized(error?.message?.includes("TABLET_NOT_AUTHORIZED") ?? false);
           if (error?.message?.includes("TABLET_NOT_AUTHORIZED")) {
             bindingRef.current = null;
@@ -103,6 +110,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
           setGuestStateReady(true);
           return;
         }
+        retryMs = 10_000;
         setUnauthorized(false);
         const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string; is_buffet?: boolean; buffet_time_slot_name?: string; buffet_time_slot_name_de?: string; buffet_guests?: BuffetGuestSummary[]; items?: GuestOrderItem[] };
         const nextBinding = state.session_id && state.session_nonce ? { id: state.session_id, nonce: state.session_nonce } : null;
@@ -144,21 +152,38 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
           setDrawer(false);
         }
       } catch {
+        retryMs = Math.min(retryMs * 2, 60_000);
         if (active) { setGuestState("invalid"); setHistoryError(true); setGuestStateReady(true); }
-      } finally { inFlight = false; }
+      } finally {
+        inFlight = false;
+        if (active && document.visibilityState === "visible") timer = setTimeout(refreshState, retryMs);
+      }
     };
     void refreshState();
-    const timer = window.setInterval(refreshState, 3000);
     const onFocus = () => void refreshState();
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "visible") void refreshState();
+    };
     window.addEventListener("focus", onFocus);
     window.addEventListener("pageshow", onFocus);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", onFocus); window.removeEventListener("pageshow", onFocus); };
+    window.addEventListener("online", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false; controller.abort(); clearTimeout(timer);
+      window.removeEventListener("focus", onFocus); window.removeEventListener("pageshow", onFocus);
+      window.removeEventListener("online", onFocus); document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [deviceToken, demo, historyRefreshKey]);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now() + serverOffsetMs), 1000);
-    return () => window.clearInterval(timer);
-  }, [serverOffsetMs]);
+    // Only invalidate ordering controls at a deadline. The visible clock ticks
+    // in its own component so the catalog does not render every second.
+    const boundary = [nextRoundAt, expiresAt].filter((value): value is number => value !== null && value > now).sort((a, b) => a - b)[0];
+    if (!boundary) return;
+    const timer = window.setTimeout(() => setNow(Date.now() + serverOffsetMs), Math.max(0, boundary - Date.now() - serverOffsetMs) + 25);
+    return () => window.clearTimeout(timer);
+  }, [serverOffsetMs, nextRoundAt, expiresAt, now]);
 
   useEffect(() => {
     if (demo) return;
@@ -187,15 +212,20 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   const selectedBuffetGuestTypeId = buffetGuestTypes.some(guestType => guestType.id === activeBuffetGuestTypeId)
     ? activeBuffetGuestTypeId
     : buffetGuestTypes[0]?.id ?? "";
-  const guestTypeMenu = menu.filter(item => item.is_available && (!isBuffet || !selectedBuffetGuestTypeId || item.buffet_guest_type_ids?.includes(selectedBuffetGuestTypeId)));
-  const menuCategories = categories.filter(category => guestTypeMenu.some(item => item.category_id === category.id));
-  const visible = guestTypeMenu.filter((item) => {
-    const inCategory = screen === "search" || active === "all" || item.category_id === active;
-    const inType = screen === "search" || foodFilter === "all" || (foodFilter === "drink" ? item.item_type === "DRINK" : item.item_type !== "DRINK");
+  const guestTypeMenu = useMemo(() => menu.filter(item => item.is_available && (!isBuffet || !selectedBuffetGuestTypeId || item.buffet_guest_type_ids?.includes(selectedBuffetGuestTypeId))), [menu, isBuffet, selectedBuffetGuestTypeId]);
+  const menuCategories = useMemo(() => {
+    const ids = new Set(guestTypeMenu.map(item => item.category_id));
+    return categories.filter(category => ids.has(category.id));
+  }, [categories, guestTypeMenu]);
+  const visible = useMemo(() => {
     const normalize = (value: string) => value.toLocaleLowerCase(locale).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
     const query = screen === "search" ? normalize(search.trim()) : "";
-    return inCategory && inType && (!query || normalize(item.name).includes(query) || normalize(item.name_de ?? "").includes(query));
-  });
+    return guestTypeMenu.filter((item) => {
+      const inCategory = screen === "search" || active === "all" || item.category_id === active;
+      const inType = screen === "search" || foodFilter === "all" || (foodFilter === "drink" ? item.item_type === "DRINK" : item.item_type !== "DRINK");
+      return inCategory && inType && (!query || normalize(item.name).includes(query) || normalize(item.name_de ?? "").includes(query));
+    });
+  }, [guestTypeMenu, locale, screen, search, active, foodFilter]);
   const quantity = cart.reduce((sum, line) => sum + line.quantity, 0);
   const itemPrice = (item: MenuItem) => isBuffet ? item.included_in_buffet !== false ? 0 : item.extra_price ?? 0 : item.price;
   const total = cart.reduce((sum, line) => sum + itemPrice(line.item) * line.quantity, 0);
@@ -209,7 +239,6 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   const remainingSeconds = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
   const canOrder = !submitting && (demo ? !["payment_pending", "paying", "paid", "cleaning"].includes(guestState) : guestStateReady && guestState === "open" && cooldownSeconds === 0 && remainingSeconds > 0);
   const clock = (seconds: number) => `${Math.floor(seconds / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
-  const sessionClock = (seconds: number) => `${Math.floor(seconds / 3600).toString().padStart(2, "0")}:${Math.floor((seconds % 3600) / 60).toString().padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
   const isCurrentSession = () => demo || (Boolean(boundSession) && bindingRef.current?.id === boundSession?.id && bindingRef.current?.nonce === boundSession?.nonce);
 
   function add(item: MenuItem) {
@@ -381,9 +410,8 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
     }
   }
 
-  const thumbnail = (item: MenuItem) => <div className={styles.thumbnail} aria-hidden="true"
-    style={item.image_url ? { backgroundImage: `url("${item.image_url}")` } : undefined}>
-    {!item.image_url && <><Utensils size={23} />{menuItemCode(item.name) && <b>{menuItemCode(item.name)}</b>}</>}
+  const thumbnail = (item: MenuItem) => <div className={styles.thumbnail} aria-hidden="true">
+    {item.image_url ? <MenuImage src={item.image_url} /> : <><Utensils size={23} />{menuItemCode(item.name) && <b>{menuItemCode(item.name)}</b>}</>}
   </div>;
   const quantityControl = (item: MenuItem, amount: number) => <div className={styles.quantity}>
     <button disabled={submitting} onClick={() => update(item.id, -1)} aria-label={tr(`Giảm ${itemName(item)}`, `${itemName(item)} reduzieren`)}><Minus /></button>
@@ -452,7 +480,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
 
       </div> : <>
         {guestCount > 0 && <div className={styles.session}>
-          <div className={styles.sessionTop}><span>{guestCount} {tr("khách", "Gäste")}{roundLimit > 0 && <> · {countedQuantity}/{roundLimit} {tr("món/vòng", "Speisen/Runde")}</>}</span><span><Clock3 size={11} style={{ display: "inline" }} /> {cooldownSeconds > 0 ? `${tr("Vòng mới", "Nächste Runde")} ${clock(cooldownSeconds)}` : `${tr("Còn", "Noch")} ${sessionClock(remainingSeconds)}`}</span></div>
+          <div className={styles.sessionTop}><span>{guestCount} {tr("khách", "Gäste")}{roundLimit > 0 && <> · {countedQuantity}/{roundLimit} {tr("món/vòng", "Speisen/Runde")}</>}</span><span><Clock3 size={11} style={{ display: "inline" }} /> {cooldownSeconds > 0 ? tr("Vòng mới", "Nächste Runde") : tr("Còn", "Noch")} <GuestCountdown deadline={cooldownSeconds > 0 ? nextRoundAt : expiresAt} serverOffsetMs={serverOffsetMs} hours={cooldownSeconds === 0} /></span></div>
           {isBuffet && <details><summary>{locale === "de" ? buffetTimeSlotNameDe || buffetTimeSlotName : buffetTimeSlotName} · {money(buffetCoverTotal)}</summary>
             <p>{buffetGuests.map(guest => `${guest.quantity} ${locale === "de" ? guest.name_de || guest.name_vi : guest.name_vi} × ${money(guest.unit_price)}`).join(" · ")}<br />{tr("Đồ uống không tính vào giới hạn vòng.", "Getränke zählen nicht zum Rundenlimit.")}</p>
           </details>}
@@ -519,7 +547,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
           {roundLimit > 0 && <small>{cartQuantityLabel} · {countedQuantity}/{roundLimit} {tr("món ăn/vòng. Đồ uống không tính giới hạn.", "Speisen/Runde. Getränke ohne Rundenlimit.")}</small>}
           <div className={styles.totals}><b>{tr(`Tổng: ${quantity} món`, `Gesamt: ${quantity} Artikel`)}</b><b>{money(total)}</b></div>
           {isBuffet && <small>{tr("Số tiền trên là phụ thu món; tiền suất buffet tính riêng.", "Dieser Betrag enthält Artikelzuschläge; Buffetpreise werden separat berechnet.")}</small>}
-          <button className={styles.primary} disabled={!canOrder || (roundLimit > 0 && countedQuantity > roundLimit)} onClick={submitOrder}>{submitting ? tr("Đang gửi…", "Wird gesendet…") : cooldownSeconds > 0 ? `${tr("Chờ vòng mới", "Nächste Runde")} ${clock(cooldownSeconds)}` : tr("Gọi món", "Bestellung senden")}</button>
+          <button className={styles.primary} disabled={!canOrder || (roundLimit > 0 && countedQuantity > roundLimit)} onClick={submitOrder}>{submitting ? tr("Đang gửi…", "Wird gesendet…") : cooldownSeconds > 0 ? <>{tr("Chờ vòng mới", "Nächste Runde")} <GuestCountdown deadline={nextRoundAt} serverOffsetMs={serverOffsetMs} /></> : tr("Gọi món", "Bestellung senden")}</button>
         </footer>}
         {toast && <div className={styles.toast} role="status">{toast}</div>}
       </GuestDialog>}

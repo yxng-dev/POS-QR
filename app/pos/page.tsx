@@ -11,6 +11,8 @@ import { LanguagePlugin } from "@/components/language-plugin";
 import { supabase } from "@/lib/supabase";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 import { activeOrderItems, draftMenuItems, initialPosTable } from "@/lib/pos-domain";
+import { useLiveQuery } from "@/lib/use-live-query";
+import { MenuImage } from "@/components/menu-image";
 import type { Category, MenuItem, OrderStatus } from "@/lib/types";
 
 type TableStatus = "available" | "occupied" | "paying" | "cleaning";
@@ -54,6 +56,11 @@ type BuffetPriceRow = { guest_type_id: string; time_slot_id: string; price: numb
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 const buffetPriceKey = (guestTypeId: string, timeSlotId: string) => `${guestTypeId}:${timeSlotId}`;
+const operationSources = ["restaurant_tables", "orders", "order_items", "dining_sessions"].map(table => ({ table }));
+const catalogSources = [
+  ...["categories", "menu_items", "buffet_guest_types", "buffet_time_slots", "buffet_prices"].map(table => ({ table })),
+  { table: "app_settings", filter: "key=eq.kitchen_categories" },
+];
 
 export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const router = useRouter();
@@ -103,8 +110,6 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
   const [buffetPrices, setBuffetPrices] = useState<BuffetPriceRow[]>(cachedCatalog?.buffetPrices ?? []);
   const [automaticTimeSlot, setAutomaticTimeSlot] = useState<CurrentBuffetTimeSlot | null>(cachedCatalog?.automaticTimeSlot ?? null);
 
-  const operationRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const catalogRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialTableResolved = useRef(false);
   const draftWriteInFlight = useRef(false);
 
@@ -118,8 +123,9 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price))")
+        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,image_url,is_available,item_type,included_in_buffet,extra_price))")
         .not("status", "in", "(paid,cancelled)")
+        .not("order_items.status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
     ]);
     const tableRows = (tableResult.data ?? []) as TableRow[];
@@ -185,59 +191,8 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     if (!error) setAutomaticTimeSlot(data as CurrentBuffetTimeSlot | null);
   }, []);
 
-  const scheduleOperationsRefresh = useCallback(() => {
-    if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
-    operationRefreshTimer.current = setTimeout(loadOperations, 120);
-  }, [loadOperations]);
-
-  const scheduleCatalogRefresh = useCallback(() => {
-    if (catalogRefreshTimer.current) clearTimeout(catalogRefreshTimer.current);
-    catalogRefreshTimer.current = setTimeout(loadCatalog, 180);
-  }, [loadCatalog]);
-
-  const refreshOperationsNow = useCallback(async () => {
-    if (operationRefreshTimer.current) {
-      clearTimeout(operationRefreshTimer.current);
-      operationRefreshTimer.current = null;
-    }
-    await loadOperations();
-  }, [loadOperations]);
-
-  useEffect(() => {
-    queueMicrotask(() => {
-      void loadOperations();
-      void loadCatalog();
-    });
-  }, [loadCatalog, loadOperations]);
-  useEffect(() => {
-    const channel = supabase.channel("pos-core")
-      .on("postgres_changes", { event: "*", schema: "public", table: "restaurant_tables" }, scheduleOperationsRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, scheduleOperationsRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, scheduleOperationsRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "categories" }, scheduleCatalogRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "menu_items" }, scheduleCatalogRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "buffet_guest_types" }, scheduleCatalogRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "buffet_time_slots" }, scheduleCatalogRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "buffet_prices" }, scheduleCatalogRefresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "app_settings", filter: "key=eq.store_profile" }, scheduleCatalogRefresh)
-      .subscribe(status => {
-        if (status === "SUBSCRIBED") scheduleOperationsRefresh();
-      });
-    const syncWhenVisible = () => {
-      if (document.visibilityState === "visible") scheduleOperationsRefresh();
-    };
-    const fallbackTimer = window.setInterval(syncWhenVisible, 10000);
-    window.addEventListener("focus", syncWhenVisible);
-    document.addEventListener("visibilitychange", syncWhenVisible);
-    return () => {
-      window.clearInterval(fallbackTimer);
-      window.removeEventListener("focus", syncWhenVisible);
-      document.removeEventListener("visibilitychange", syncWhenVisible);
-      if (operationRefreshTimer.current) clearTimeout(operationRefreshTimer.current);
-      if (catalogRefreshTimer.current) clearTimeout(catalogRefreshTimer.current);
-      supabase.removeChannel(channel);
-    };
-  }, [scheduleCatalogRefresh, scheduleOperationsRefresh]);
+  const refreshOperationsNow = useLiveQuery("pos-operations", operationSources, loadOperations);
+  useLiveQuery("pos-catalog", catalogSources, loadCatalog, 300_000, 60_000);
   useEffect(() => {
     const refreshAutomaticTimeSlot = () => {
       if (document.visibilityState === "visible") void loadAutomaticTimeSlot();
@@ -442,7 +397,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
           `Đã gửi ${draftQty} món tới bếp / bar.`,
           `${draftQty} Gerichte wurden an Küche / Bar gesendet.`,
         ));
-      scheduleOperationsRefresh();
+      void refreshOperationsNow();
     }
     setSavingId(null);
     return true;
@@ -563,7 +518,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       ));
       window.localStorage.removeItem("humami-pos-table");
       router.push("/tables");
-      scheduleOperationsRefresh();
+      void refreshOperationsNow();
     } else {
       await refreshOperationsNow();
     }
@@ -589,7 +544,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     if (!selectedOrder?.id) return;
     const { error } = await supabase.rpc("cancel_session_payment", { p_order_id: selectedOrder.id });
     if (error) setMessage(error.message);
-    else scheduleOperationsRefresh();
+    else void refreshOperationsNow();
   }
 
   async function prepareCheckout() {
@@ -776,8 +731,8 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
               const name = locale === "de" && menuItem.name_de ? menuItem.name_de : menuItem.name;
               return (
                 <article className="pos-food-card" key={menuItem.id}>
-                  <button className="pos-food-photo" disabled={savingId !== null} style={menuItem.image_url ? { backgroundImage: `url("${menuItem.image_url}")` } : undefined} onClick={() => setQuantity(menuItem, (line?.quantity ?? 0) + 1)}>
-                    {!menuItem.image_url && <Sparkles size={26} />}
+                  <button className="pos-food-photo" disabled={savingId !== null} onClick={() => setQuantity(menuItem, (line?.quantity ?? 0) + 1)}>
+                    {menuItem.image_url ? <MenuImage src={menuItem.image_url} /> : <Sparkles size={26} />}
                     {!!line?.quantity && <span>{line.quantity}</span>}
                   </button>
                   <div><h3>{name}</h3><footer><strong>{isBuffetSession ? menuItem.included_in_buffet !== false ? tr("Đã bao gồm", "Inklusive") : `+${money(menuItem.extra_price ?? 0)}` : money(menuItem.price)}</strong>{line
@@ -808,7 +763,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
                 ? setQuantity(line.menu_item, quantity, note, line.id)
                 : setCustomQuantity(line, quantity, note);
               return <div className={`pos-cart-line pos-cart-line-legacy ${line.custom_name && !isBuffetCharge ? "custom" : ""} ${isBuffetCharge ? "buffet-charge" : ""}`} key={line.id}>
-                <div className="pos-cart-thumb" style={line.menu_item?.image_url ? { backgroundImage: `url("${line.menu_item.image_url}")` } : undefined}>{!line.menu_item?.image_url && (isBuffetCharge ? <CircleDollarSign size={17} /> : <Utensils size={17} />)}</div>
+                <div className="pos-cart-thumb">{line.menu_item?.image_url ? <MenuImage src={line.menu_item.image_url} /> : isBuffetCharge ? <CircleDollarSign size={17} /> : <Utensils size={17} />}</div>
                 <div className="pos-cart-line-info"><b>{name}</b><span>{isBuffetCharge ? <em className="buffet-line">{locale === "de" ? selectedOrder.session?.buffet_time_slot_name_de || selectedOrder.session?.buffet_time_slot_name : selectedOrder.session?.buffet_time_slot_name}</em> : line.custom_name && <em>{tr("Ngoài menu", "Sonderartikel")}</em>}{line.status === "confirmed" && <em className="new-item">+ {line.quantity} {tr("món mới", "neu")}</em>}</span>{!isBuffetCharge && <input className="pos-line-note" key={line.note ?? ""} readOnly={line.status !== "confirmed"} disabled={savingId !== null} maxLength={300} aria-label={tr(`Ghi chú cho ${name}`, `Notiz für ${name}`)} placeholder={line.status === "confirmed" ? tr("+ Ghi chú…", "+ Notiz…") : ""} defaultValue={line.note ?? ""} onBlur={event => {
                   const nextNote = event.currentTarget.value.trim() || null;
                   // Keep the last persisted note visible until the refresh

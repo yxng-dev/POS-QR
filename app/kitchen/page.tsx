@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BellRing, Check, ChefHat, Clock3, Flame, RotateCcw, Utensils } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
+import { useLiveQuery } from "@/lib/use-live-query";
+
+const kitchenSources = [{ table: "order_items" }, { table: "orders" }];
 
 type KitchenStatus = "pending" | "cooking" | "ready";
 type KitchenLine = {
@@ -53,27 +56,11 @@ export default function KitchenPage() {
     }
   }, []);
 
-  useEffect(() => { queueMicrotask(load); }, [load]);
+  const refresh = useLiveQuery("kitchen-display", kitchenSources, load);
   useEffect(() => {
-    const channel = supabase.channel("kitchen-display")
-      .on("postgres_changes", { event: "*", schema: "public", table: "order_items" }, load)
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, load)
-      .subscribe(status => { if (status === "SUBSCRIBED") void load(); });
     const timer = window.setInterval(() => setTicker(value => value + 1), 30_000);
-    const fallbackTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 10000);
-    const syncWhenVisible = () => { if (document.visibilityState === "visible") void load(); };
-    window.addEventListener("focus", syncWhenVisible);
-    document.addEventListener("visibilitychange", syncWhenVisible);
-    return () => {
-      window.clearInterval(timer);
-      window.clearInterval(fallbackTimer);
-      window.removeEventListener("focus", syncWhenVisible);
-      document.removeEventListener("visibilitychange", syncWhenVisible);
-      supabase.removeChannel(channel);
-    };
-  }, [load]);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const visible = useMemo(() => lines.filter(line => {
     const lineStation = line.custom_kitchen_category ?? line.menu_item?.kitchen_category ?? "KITCHEN";
@@ -100,7 +87,7 @@ export default function KitchenPage() {
       p_order_item_id: line.id,
       p_next_status: next,
     });
-    if (error) setMessage(error.message); else await load();
+    if (error) setMessage(error.message); else await refresh();
     setSavingId(null);
   }
 
@@ -109,7 +96,7 @@ export default function KitchenPage() {
       p_order_id: orderId,
       p_priority: priority > 0 ? 0 : 1,
     });
-    if (error) setMessage(error.message); else await load();
+    if (error) setMessage(error.message); else await refresh();
   }
 
   const pending = lines.filter(line => line.status === "pending").length;
@@ -127,7 +114,7 @@ export default function KitchenPage() {
     </header>
     <div className="kds-toolbar">
       {(["ALL", "KITCHEN", "BAR"] as Station[]).map(value => <button className={station === value ? "active" : ""} onClick={() => setStation(value)} key={value}>{value === "ALL" ? tr("Tất cả", "Alle") : value}</button>)}
-      <button className="kds-refresh" onClick={load}><RotateCcw size={14} />{tr("Làm mới", "Aktualisieren")}</button>
+      <button className="kds-refresh" onClick={refresh}><RotateCcw size={14} />{tr("Làm mới", "Aktualisieren")}</button>
     </div>
     {message && <p className="order-note">{message}</p>}
     <section className="kds-grid">

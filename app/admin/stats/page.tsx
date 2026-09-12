@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CreditCard, ReceiptText, TrendingUp, WalletCards } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
@@ -8,13 +8,12 @@ import { useI18n } from "@/lib/i18n";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type RangeKey = "today" | "week" | "month" | "year";
-type InvoiceRow = {
-  id: string;
-  total: number;
-  payment_method: "cash" | "card" | "bank_transfer";
-  paid_at: string;
-  invoice_items: Array<{ item_name: string; quantity: number; line_total: number }>;
+type SalesReport = {
+  invoice_count: number; revenue: number; cash: number; card: number; average: number;
+  buckets: Array<{ label: string; value: number }>;
+  topItems: Array<{ name: string; quantity: number; revenue: number }>;
 };
+const emptyReport: SalesReport = { invoice_count: 0, revenue: 0, cash: 0, card: 0, average: 0, buckets: [], topItems: [] };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
 function startFor(range: RangeKey) {
@@ -31,58 +30,39 @@ export default function StatsPage() {
   const { cache } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
   const [range, setRange] = useState<RangeKey>("today");
-  const [rows, setRows] = useState<InvoiceRow[]>(() => (cache.get("stats:today") as InvoiceRow[] | undefined) ?? []);
+  const [report, setReport] = useState<SalesReport>(() => (cache.get("stats-summary:today") as SalesReport | undefined) ?? emptyReport);
   const [message, setMessage] = useState("");
 
-  const load = useCallback(async () => {
-    const { data, error } = await supabase.from("invoices")
-      .select("id,total,payment_method,paid_at,invoice_items(item_name,quantity,line_total)")
-      .is("voided_at", null)
-      .gte("paid_at", startFor(range).toISOString())
-      .order("paid_at");
-    if (error) setMessage(error.message);
-    else {
-      const invoiceRows = (data ?? []) as unknown as InvoiceRow[];
-      setRows(invoiceRows);
-      cache.set(`stats:${range}`, invoiceRows);
-      setMessage("");
-    }
-  }, [cache, range]);
-  useEffect(() => { queueMicrotask(load); }, [load]);
-
-  const report = useMemo(() => {
-    const revenue = rows.reduce((sum, row) => sum + row.total, 0);
-    const cash = rows.filter(row => row.payment_method === "cash").reduce((sum, row) => sum + row.total, 0);
-    const card = rows.filter(row => row.payment_method === "card").reduce((sum, row) => sum + row.total, 0);
-    const buckets = new Map<string, number>();
-    rows.forEach(row => {
-      const date = new Date(row.paid_at);
-      const key = range === "today"
-        ? date.toLocaleTimeString("de-DE", { hour: "2-digit" })
-        : date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
-      buckets.set(key, (buckets.get(key) ?? 0) + row.total);
-    });
-    const items = new Map<string, { quantity: number; revenue: number }>();
-    rows.flatMap(row => row.invoice_items).forEach(item => {
-      const current = items.get(item.item_name) ?? { quantity: 0, revenue: 0 };
-      items.set(item.item_name, { quantity: current.quantity + item.quantity, revenue: current.revenue + item.line_total });
-    });
-    return {
-      revenue, cash, card,
-      average: rows.length ? Math.round(revenue / rows.length) : 0,
-      buckets: Array.from(buckets, ([label, value]) => ({ label, value })),
-      topItems: Array.from(items, ([name, value]) => ({ name, ...value })).sort((a, b) => b.quantity - a.quantity).slice(0, 6),
+  useEffect(() => {
+    const controller = new AbortController();
+    const load = async () => {
+      const end = new Date();
+      end.setHours(24, 0, 0, 0);
+      const { data, error } = await supabase.rpc("get_sales_report", {
+        p_from: startFor(range).toISOString(), p_to: end.toISOString(),
+        p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, p_hourly: range === "today",
+      }).abortSignal(controller.signal);
+      if (controller.signal.aborted) return;
+      if (error) setMessage(error.message);
+      else {
+        const next = data as SalesReport;
+        setReport(next);
+        cache.set(`stats-summary:${range}`, next);
+        setMessage("");
+      }
     };
-  }, [range, rows]);
+    void load();
+    return () => controller.abort();
+  }, [cache, range]);
   const maxBucket = Math.max(...report.buckets.map(bucket => bucket.value), 1);
   function changeRange(value: RangeKey) {
     setRange(value);
-    setRows((cache.get(`stats:${value}`) as InvoiceRow[] | undefined) ?? []);
+    setReport((cache.get(`stats-summary:${value}`) as SalesReport | undefined) ?? emptyReport);
   }
 
   const cards = [
     { label: tr("Doanh thu", "Umsatz"), value: money(report.revenue), icon: TrendingUp },
-    { label: tr("Hóa đơn", "Rechnungen"), value: String(rows.length), icon: ReceiptText },
+    { label: tr("Hóa đơn", "Rechnungen"), value: String(report.invoice_count), icon: ReceiptText },
     { label: tr("Tiền mặt", "Bar"), value: money(report.cash), icon: WalletCards },
     { label: tr("Thẻ", "Karte"), value: money(report.card), icon: CreditCard },
   ];
