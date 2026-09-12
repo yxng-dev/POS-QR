@@ -33,6 +33,7 @@ If using the Supabase CLI, record these through the normal migration workflow. I
 - Applied `202609100001_read_performance` through the authenticated Supabase SQL Editor on **QRcode** (`zmmcgyvcyywpwmesjeta`). The transaction used a 5-second lock timeout and a 45-second statement timeout. Recorded the version/name in `supabase_migrations.schema_migrations`, equivalent to a manual migration-history repair (empty statements array; the SQL source remains in this repository).
 - Verified both new indexes are valid. Existing business row counts remained unchanged: 62 orders, 37 order items, 47 invoices and 249 menu items.
 - The public `get_guest_menu` HTTP endpoint returns 200 with 244 available dishes, 6 categories and 2 active buffet guest types.
-- Web deployment and the subsequent image-bucket limits are pending below; do not apply the bucket limit before deploying the image-resizing code.
+- Deployed commit `d4fcad1` to Vercel production, then verified the production `/api/menu` endpoint returned HTTP 200.
+- Applied `202609100002_menu_image_limits` after the web deployment and recorded it in migration history. The `menu-images` bucket now accepts JPEG, PNG, WebP and AVIF objects up to 1 MiB. Existing objects were not changed.
 
 No production slow-query timings, lock waits or index scan rates have been measured. After rollout, compare request rates and `pg_stat_statements` during equivalent operating periods. Daily invoice history and the full active POS snapshot may still need pagination or incremental loading if the restaurant's transaction volume grows.
