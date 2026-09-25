@@ -32,8 +32,8 @@ test("database migrations and transactional POS regressions", async t => {
   await db.query("insert into auth.users(id) values ($1)", [admin]);
   await db.query("insert into public.staff(id,name,username,role) values ($1,'Test admin','test-admin','admin')", [admin]);
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [admin]);
-  const { id: category } = await scalar("insert into public.categories(name) values ('Test menu') returning id");
-  const { id: menu } = await scalar("insert into public.menu_items(category_id,name,price) values ($1,'Test sushi',1250) returning id", [category]);
+  let { id: category } = await scalar("insert into public.categories(name) values ('Test menu') returning id");
+  let { id: menu } = await scalar("insert into public.menu_items(category_id,name,price) values ($1,'Test sushi',1250) returning id", [category]);
   async function openOrder() {
     const { id: table } = await scalar("insert into public.restaurant_tables(number) values (gen_random_uuid()::text) returning id");
     return scalar("select * from public.open_staff_table_order($1, 2)", [table]);
@@ -226,11 +226,34 @@ test("database migrations and transactional POS regressions", async t => {
       try { await db.exec(await readFile(new URL(file, root), "utf8")); }
       catch (error) { throw new Error(`Migration ${file}: ${error.message}`, { cause: error }); }
     }
+    assert.deepEqual(await scalar("select is_available, archived_at is not null as archived from public.menu_items where id=$1", [menu]),
+      { is_available: false, archived: true });
+    assert.equal((await scalar("select count(*)::int as n from public.menu_items where archived_at is null")).n, 310);
+    ({ id: menu, category_id: category } = await scalar("select id,category_id from public.menu_items where archived_at is null and buffet_availability='BOTH' order by sort_order limit 1"));
     assert.deepEqual(await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items"), before);
     assert.equal((await scalar("select count(*)::int n from information_schema.columns where table_schema='public' and column_name='guest_access_code'")).n, 0);
     const endpoints = (await db.query("select p.oid::regprocedure::text signature,has_function_privilege('anon',p.oid,'EXECUTE') a,has_function_privilege('authenticated',p.oid,'EXECUTE') b from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('get_guest_qr_state','place_guest_qr_order','get_guest_order_status','request_guest_session_payment','request_guest_service')")).rows;
     assert.ok(endpoints.length >= 6);
     assert.ok(endpoints.every(row => !row.a && !row.b));
+  });
+  await t.test("BA BAO lunch menu rejects dinner dishes and charges half-price sashimi", async () => {
+    const { id: guestType } = await scalar("select id from public.buffet_guest_types where is_active order by sort_order limit 1");
+    const { id: lunchSlot } = await scalar("select id from public.buffet_time_slots where name_de='Mittag' limit 1");
+    const { id: table } = await scalar("insert into public.restaurant_tables(number) values (gen_random_uuid()::text) returning id");
+    const order = await scalar("select * from public.open_buffet_table_order($1,$2::jsonb,$3)",
+      [table, JSON.stringify([{ guest_type_id: guestType, quantity: 1 }]), lunchSlot]);
+    const { id: dinnerOnly } = await scalar("select id from public.menu_items where archived_at is null and buffet_availability='DINNER' limit 1");
+    await assert.rejects(db.query("select public.edit_pos_draft_item($1,null,$2,1,null)", [order.id, dinnerOnly]), /dinner buffet only/);
+    const { id: sashimi } = await scalar("select id from public.menu_items where name like '177.%' and archived_at is null");
+    const line = await scalar("select * from public.edit_pos_draft_item($1,null,$2,1,null)", [order.id, sashimi]);
+    assert.equal(line.unit_price, 500);
+  });
+  await t.test("reapplying the menu migration preserves later catalog edits", async () => {
+    const { id: custom } = await scalar("insert into public.menu_items(category_id,name,price) values ($1,'Later special',900) returning id", [category]);
+    await db.exec(await readFile(new URL("202609250001_ba_bao_menu.sql", root), "utf8"));
+    assert.deepEqual(await scalar("select is_available,archived_at from public.menu_items where id=$1", [custom]),
+      { is_available: true, archived_at: null });
+    await db.query("delete from public.menu_items where id=$1", [custom]);
   });
   const token = "ab".repeat(32);
   let tabletId, tabletOrder, tabletSession;

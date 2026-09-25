@@ -151,8 +151,8 @@ export default function SettingsPage() {
       supabase.from("buffet_guest_types").select("id,name_vi,name_de,sort_order,is_active").order("sort_order"),
       supabase.from("buffet_time_slots").select("id,name_vi,name_de,start_time,end_time,sort_order,is_active").order("sort_order"),
       supabase.from("buffet_prices").select("guest_type_id,time_slot_id,price"),
-      supabase.from("menu_items").select("id,category_id,name,name_de,is_available").order("name"),
-      supabase.from("categories").select("id,name,name_de,sort_order").order("sort_order"),
+      supabase.from("menu_items").select("*").order("name"),
+      supabase.from("categories").select("*").order("sort_order"),
       supabase.from("buffet_guest_type_menu_items").select("guest_type_id,menu_item_id"),
     ]);
     if (error) { setMessage(error.message); return; }
@@ -163,8 +163,8 @@ export default function SettingsPage() {
     setBuffetGuestTypes((guestTypeResult.data ?? []) as BuffetGuestType[]);
     setBuffetTimeSlots((timeSlotResult.data ?? []) as BuffetTimeSlot[]);
     setBuffetPrices(Object.fromEntries(((buffetPriceResult.data ?? []) as BuffetPriceRow[]).map(row => [buffetPriceKey(row.guest_type_id, row.time_slot_id), formatBuffetPrice(row.price)])));
-    setBuffetMenuItems((menuItemResult.data ?? []) as BuffetMenuItem[]);
-    setBuffetMenuCategories((menuCategoryResult.data ?? []) as BuffetMenuCategory[]);
+    setBuffetMenuItems(((menuItemResult.data ?? []) as (BuffetMenuItem & { archived_at?: string | null })[]).filter(item => !item.archived_at));
+    setBuffetMenuCategories(((menuCategoryResult.data ?? []) as (BuffetMenuCategory & { archived_at?: string | null })[]).filter(category => !category.archived_at));
     setBuffetMenuAssignments(new Set(((buffetMenuResult.data ?? []) as BuffetMenuAssignment[]).map(row => buffetMenuKey(row.guest_type_id, row.menu_item_id))));
     for (const row of data ?? []) {
       if (row.key === "store_profile") setStore({ ...defaultStore, ...(row.value as StoreProfile) });

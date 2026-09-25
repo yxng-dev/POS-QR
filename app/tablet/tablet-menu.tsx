@@ -62,6 +62,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   const [isBuffet, setIsBuffet] = useState(false);
   const [buffetTimeSlotName, setBuffetTimeSlotName] = useState<string | null>(null);
   const [buffetTimeSlotNameDe, setBuffetTimeSlotNameDe] = useState<string | null>(null);
+  const [buffetTimeSlotId, setBuffetTimeSlotId] = useState<string | null>(null);
   const [buffetGuests, setBuffetGuests] = useState<BuffetGuestSummary[]>([]);
   const [buffetGuestTypes, setBuffetGuestTypes] = useState<BuffetGuestType[]>([]);
   const [activeBuffetGuestTypeId, setActiveBuffetGuestTypeId] = useState("");
@@ -112,7 +113,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
         }
         retryMs = 10_000;
         setUnauthorized(false);
-        const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string; is_buffet?: boolean; buffet_time_slot_name?: string; buffet_time_slot_name_de?: string; buffet_guests?: BuffetGuestSummary[]; items?: GuestOrderItem[] };
+        const state = data as { state?: GuestOrderState; table_status?: string; table_number?: string; guest_count?: number; round_item_limit?: number; next_round_at?: string; expires_at?: string; server_time?: string; session_id?: string; session_nonce?: string; is_buffet?: boolean; buffet_time_slot_id?: string; buffet_time_slot_name?: string; buffet_time_slot_name_de?: string; buffet_guests?: BuffetGuestSummary[]; items?: GuestOrderItem[] };
         const nextBinding = state.session_id && state.session_nonce ? { id: state.session_id, nonce: state.session_nonce } : null;
         if (bindingRef.current?.id !== nextBinding?.id || bindingRef.current?.nonce !== nextBinding?.nonce) {
           setCart([]);
@@ -138,6 +139,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
         setIsBuffet(state.is_buffet === true);
         setBuffetTimeSlotName(state.buffet_time_slot_name ?? null);
         setBuffetTimeSlotNameDe(state.buffet_time_slot_name_de ?? null);
+        setBuffetTimeSlotId(state.buffet_time_slot_id ?? null);
         setBuffetGuests(state.buffet_guests ?? []);
         setRoundLimit(state.round_item_limit ?? 0);
         setNextRoundAt(state.next_round_at ? Date.parse(state.next_round_at) : null);
@@ -212,7 +214,9 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
   const selectedBuffetGuestTypeId = buffetGuestTypes.some(guestType => guestType.id === activeBuffetGuestTypeId)
     ? activeBuffetGuestTypeId
     : buffetGuestTypes[0]?.id ?? "";
-  const guestTypeMenu = useMemo(() => menu.filter(item => item.is_available && (!isBuffet || !selectedBuffetGuestTypeId || item.buffet_guest_type_ids?.includes(selectedBuffetGuestTypeId))), [menu, isBuffet, selectedBuffetGuestTypeId]);
+  const guestTypeMenu = useMemo(() => menu.filter(item => item.is_available
+    && (!isBuffet || item.buffet_availability !== "DINNER" || buffetTimeSlotId === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4")
+    && (!isBuffet || !selectedBuffetGuestTypeId || item.buffet_guest_type_ids?.includes(selectedBuffetGuestTypeId))), [menu, isBuffet, buffetTimeSlotId, selectedBuffetGuestTypeId]);
   const menuCategories = useMemo(() => {
     const ids = new Set(guestTypeMenu.map(item => item.category_id));
     return categories.filter(category => ids.has(category.id));

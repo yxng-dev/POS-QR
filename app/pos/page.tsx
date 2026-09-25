@@ -45,7 +45,7 @@ type PosOrder = {
   created_at: string;
   order_items: PosItem[];
   session_id: string | null;
-  session: { id: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
+  session: { id: string; guest_count: number; expires_at: string | null; last_round_submitted_at: string | null; round_cooldown_minutes: number; is_buffet: boolean; buffet_time_slot_id: string | null; buffet_time_slot_name: string | null; buffet_time_slot_name_de: string | null } | null;
 };
 type KitchenCategory = { id: string; label_vi: string; label_de: string; printer_dest?: string; sort_order?: number };
 type BuffetGuestType = { id: string; name_vi: string; name_de: string | null; sort_order: number; is_active: boolean };
@@ -123,7 +123,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [tableResult, orderResult] = await Promise.all([
       supabase.from("restaurant_tables").select("id,number,label,capacity,status,sort_order").order("sort_order").order("number"),
       supabase.from("orders")
-        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,image_url,is_available,item_type,included_in_buffet,extra_price))")
+        .select("id,table_id,session_id,order_number,status,created_at,session:dining_sessions(id,guest_count,expires_at,last_round_submitted_at,round_cooldown_minutes,is_buffet,buffet_time_slot_id,buffet_time_slot_name,buffet_time_slot_name_de),order_items(id,menu_item_id,quantity,note,unit_price,status,custom_name,custom_name_de,custom_item_type,custom_kitchen_category,menu_item:menu_items(id,category_id,name,name_de,price,image_url,is_available,item_type,included_in_buffet,extra_price))")
         .not("status", "in", "(paid,cancelled)")
         .not("order_items.status", "in", "(paid,cancelled)")
         .order("created_at", { ascending: false }),
@@ -157,7 +157,7 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     const [categoryResult, menuResult, kitchenResult, guestTypeResult, timeSlotResult, buffetPriceResult, automaticTimeSlotResult] = await Promise.all([
       supabase.from("categories").select("*").order("sort_order"),
       supabase.from("menu_items")
-        .select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price")
+        .select("*")
         .eq("is_available", true)
         .order("name"),
       supabase.from("app_settings").select("value").eq("key", "kitchen_categories").maybeSingle(),
@@ -166,8 +166,10 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
       supabase.from("buffet_prices").select("guest_type_id,time_slot_id,price"),
       supabase.rpc("get_current_buffet_time_slot").maybeSingle(),
     ]);
-    const categoryRows = (categoryResult.data ?? []) as Category[];
-    const menuRows = (menuResult.data ?? []) as MenuItem[];
+    const categoryRows = ((categoryResult.data ?? []) as Category[]).filter(category => !category.archived_at);
+    const menuRows = ((menuResult.data ?? []) as MenuItem[])
+      .filter(item => !item.archived_at)
+      .sort((left, right) => (left.sort_order ?? 9999) - (right.sort_order ?? 9999) || left.name.localeCompare(right.name));
     const guestTypeRows = (guestTypeResult.data ?? []) as BuffetGuestType[];
     const timeSlotRows = (timeSlotResult.data ?? []) as BuffetTimeSlot[];
     const priceRows = (buffetPriceResult.data ?? []) as BuffetPriceRow[];
@@ -218,9 +220,11 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     return menu.filter(item => {
       const inCategory = categoryId === "all" || item.category_id === categoryId;
       const name = locale === "de" && item.name_de ? item.name_de : item.name;
-      return inCategory && (!normalized || name.toLocaleLowerCase(locale).includes(normalized));
+      const inBuffetSlot = selectedOrder?.session?.is_buffet !== true || item.buffet_availability !== "DINNER"
+        || selectedOrder.session.buffet_time_slot_id === "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4";
+      return inCategory && inBuffetSlot && (!normalized || name.toLocaleLowerCase(locale).includes(normalized));
     });
-  }, [categoryId, locale, menu, query]);
+  }, [categoryId, locale, menu, query, selectedOrder]);
   const isBuffetSession = selectedOrder?.session?.is_buffet === true;
   const buffetPriceMap = useMemo(() => new Map(buffetPrices.map(row => [buffetPriceKey(row.guest_type_id, row.time_slot_id), row.price])), [buffetPrices]);
   const openingGuestTotal = buffetGuestTypes.reduce((sum, guestType) => sum + (openingGuestCounts[guestType.id] ?? 0), 0);

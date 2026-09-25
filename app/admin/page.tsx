@@ -67,15 +67,17 @@ export default function AdminPage() {
 
   const load = useCallback(async () => {
     const [menuResult, categoryResult] = await Promise.all([
-      supabase.from("menu_items").select("id,source_item_id,category_id,name,name_de,price,description,description_de,image_url,is_available,item_type,included_in_buffet,extra_price").order("name"),
-      supabase.from("categories").select("id,name,name_de,sort_order").order("sort_order"),
+      supabase.from("menu_items").select("*").order("name"),
+      supabase.from("categories").select("*").order("sort_order"),
     ]);
     if (menuResult.error) {
       setError(menuResult.error.message);
       return;
     }
-    const itemRows = (menuResult.data ?? []) as MenuItem[];
-    const categoryRows = (categoryResult.data ?? []) as Category[];
+    const itemRows = ((menuResult.data ?? []) as MenuItem[])
+      .filter(item => !item.archived_at)
+      .sort((left, right) => (left.sort_order ?? 9999) - (right.sort_order ?? 9999) || left.name.localeCompare(right.name));
+    const categoryRows = ((categoryResult.data ?? []) as Category[]).filter(category => !category.archived_at);
     setItems(itemRows);
     setCategories(categoryRows);
     cache.set("admin:menu", { items: itemRows, categories: categoryRows });
