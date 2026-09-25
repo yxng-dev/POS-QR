@@ -218,17 +218,22 @@ test("database migrations and transactional POS regressions", async t => {
       assert.equal(pending.state.session_nonce, current.session_nonce);
     });
   });
-  await t.test("tablet-only cutover preserves bills and revokes every QR entry point", async () => {
+  await t.test("tablet-only cutover deletes the old menu, preserves bills, and revokes QR entry points", async () => {
     const before = await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items");
+    const historicalLines = await scalar("select (select count(*)::int from public.order_items where menu_item_id=$1) orders,(select count(*)::int from public.invoice_items where menu_item_id=$1) invoices", [menu]);
+    assert.ok(historicalLines.orders > 0);
+    assert.ok(historicalLines.invoices > 0);
     await db.exec(await readFile(new URL("202609090001_tablet_ordering.sql", root), "utf8"));
     await db.exec(await readFile(new URL("202609090002_retire_guest_codes.sql", root), "utf8"));
     for (const file of (await readdir(root)).filter(file => file.endsWith(".sql") && file >= "202609100001").sort()) {
       try { await db.exec(await readFile(new URL(file, root), "utf8")); }
       catch (error) { throw new Error(`Migration ${file}: ${error.message}`, { cause: error }); }
     }
-    assert.deepEqual(await scalar("select is_available, archived_at is not null as archived from public.menu_items where id=$1", [menu]),
-      { is_available: false, archived: true });
-    assert.equal((await scalar("select count(*)::int as n from public.menu_items where archived_at is null")).n, 310);
+    assert.equal((await scalar("select count(*)::int as n from public.menu_items where id=$1", [menu])).n, 0);
+    assert.equal((await scalar("select count(*)::int as n from public.menu_items")).n, 310);
+    assert.equal((await scalar("select count(*)::int as n from public.categories")).n, 14);
+    assert.equal((await scalar("select count(*)::int as n from public.order_items where menu_item_id is null and custom_name='Test sushi'")).n, historicalLines.orders);
+    assert.equal((await scalar("select count(*)::int as n from public.invoice_items where menu_item_id is null and item_name='Test sushi'")).n, historicalLines.invoices);
     ({ id: menu, category_id: category } = await scalar("select id,category_id from public.menu_items where archived_at is null and buffet_availability='BOTH' order by sort_order limit 1"));
     assert.deepEqual(await scalar("select (select count(*)::int from public.invoices) invoices,(select count(*)::int from public.order_items) items"), before);
     assert.equal((await scalar("select count(*)::int n from information_schema.columns where table_schema='public' and column_name='guest_access_code'")).n, 0);

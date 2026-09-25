@@ -91,8 +91,8 @@ for old, new in changes:
         raise ValueError("Guest menu changed: " + old)
     guest_menu = guest_menu.replace(old, new)
 
-sql = """-- Replace the visible catalog with BA_BAO_MENU.docx (2026-09-25).
--- Historical menu rows remain archived because existing orders refer to them.
+sql = """-- Replace the catalog with BA_BAO_MENU.docx (2026-09-25).
+-- Preserve historical line-item names and prices, but remove links to deleted menu rows.
 begin;
 
 alter table public.categories add column if not exists archived_at timestamptz;
@@ -119,13 +119,30 @@ create temporary table ba_bao_items (
 insert into ba_bao_items values
 """ + ",\n".join(item_values) + """;
 
--- Remove the previous catalog from ordering while preserving the order history.
-update public.menu_items m set is_available = false, archived_at = coalesce(m.archived_at, now())
+-- Keep historical orders readable after severing their menu references.
+update public.order_items oi set
+  custom_name = coalesce(nullif(btrim(oi.custom_name), ''), m.name),
+  custom_name_de = coalesce(nullif(btrim(oi.custom_name_de), ''), nullif(btrim(m.name_de), ''), m.name),
+  custom_item_type = coalesce(nullif(btrim(oi.custom_item_type), ''), m.item_type),
+  custom_kitchen_category = coalesce(nullif(btrim(oi.custom_kitchen_category), ''), m.kitchen_category),
+  menu_item_id = null
+from public.menu_items m
+where oi.menu_item_id = m.id
+  and not exists (select 1 from public.app_settings where key = 'ba_bao_menu_import_20260925')
+  and not exists (select 1 from ba_bao_items fresh where fresh.id = m.id);
+update public.invoice_items ii set menu_item_id = null
+where not exists (select 1 from public.app_settings where key = 'ba_bao_menu_import_20260925')
+  and exists (select 1 from public.menu_items m where m.id = ii.menu_item_id
+    and not exists (select 1 from ba_bao_items fresh where fresh.id = m.id));
+
+-- Buffet assignments cascade from menu_items; orders and invoices are retained.
+delete from public.menu_items m
 where not exists (select 1 from public.app_settings where key = 'ba_bao_menu_import_20260925')
   and not exists (select 1 from ba_bao_items fresh where fresh.id = m.id);
-update public.categories c set archived_at = coalesce(c.archived_at, now())
+delete from public.categories c
 where not exists (select 1 from public.app_settings where key = 'ba_bao_menu_import_20260925')
-  and not exists (select 1 from ba_bao_categories fresh where fresh.id = c.id);
+  and not exists (select 1 from ba_bao_categories fresh where fresh.id = c.id)
+  and not exists (select 1 from public.menu_items m where m.category_id = c.id);
 
 insert into public.categories (id, name, name_de, sort_order, archived_at)
 select id, name, name_de, sort_order, null from ba_bao_categories
