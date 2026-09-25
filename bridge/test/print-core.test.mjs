@@ -52,6 +52,14 @@ test("gives every print job a clear localized document title", () => {
   }
 });
 
+test("receipt timestamps default to German local time", () => {
+  const result = renderJobHtml({
+    job_type: "receipt",
+    payload: { paid_at: "2026-09-25T22:30:00.000Z" },
+  }, [{ key: "receipt", value: { default_language: "de" } }]);
+  assert.match(result.html, /26\.09\.2026.*00:30/);
+});
+
 test("renders payment details below the receipt total", () => {
   const result = renderJobHtml({
     job_type: "receipt",

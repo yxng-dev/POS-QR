@@ -6,6 +6,7 @@ import { demoCategories, demoMenu } from "@/lib/demo-data";
 import { tabletClient as supabase, tabletPendingOrderStorageKey } from "@/lib/tablet-client";
 import type { BuffetGuestType, Category, MenuItem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
+import { RESTAURANT_TIME_ZONE } from "@/lib/restaurant-time";
 import { LanguagePlugin } from "@/components/language-plugin";
 import styles from "./guest-menu.module.css";
 import { GuestDialog } from "./guest-dialog";
@@ -319,7 +320,7 @@ export function TabletMenu({ deviceToken }: { deviceToken: string }) {
     return { label: locale === "vi" ? "Bếp đã nhận" : "Angenommen", className: "pending", icon: <Clock3 size={14} /> };
   };
   const submittedTime = (value: string | null) => value
-    ? new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "de-DE", { hour: "2-digit", minute: "2-digit" }).format(new Date(value))
+    ? new Intl.DateTimeFormat(locale === "vi" ? "vi-VN" : "de-DE", { hour: "2-digit", minute: "2-digit", timeZone: RESTAURANT_TIME_ZONE }).format(new Date(value))
     : "--:--";
 
   if (guestStateReady && guestState === "not_open") {

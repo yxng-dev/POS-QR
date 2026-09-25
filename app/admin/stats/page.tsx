@@ -5,6 +5,7 @@ import { CreditCard, ReceiptText, TrendingUp, WalletCards } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
+import { RESTAURANT_TIME_ZONE, restaurantReportBounds } from "@/lib/restaurant-time";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type RangeKey = "today" | "week" | "month" | "year";
@@ -15,15 +16,6 @@ type SalesReport = {
 };
 const emptyReport: SalesReport = { invoice_count: 0, revenue: 0, cash: 0, card: 0, average: 0, buckets: [], topItems: [] };
 const money = (value: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
-
-function startFor(range: RangeKey) {
-  const value = new Date();
-  value.setHours(0, 0, 0, 0);
-  if (range === "week") value.setDate(value.getDate() - 6);
-  if (range === "month") value.setDate(1);
-  if (range === "year") value.setMonth(0, 1);
-  return value;
-}
 
 export default function StatsPage() {
   const { locale } = useI18n();
@@ -36,11 +28,10 @@ export default function StatsPage() {
   useEffect(() => {
     const controller = new AbortController();
     const load = async () => {
-      const end = new Date();
-      end.setHours(24, 0, 0, 0);
+      const bounds = restaurantReportBounds(range);
       const { data, error } = await supabase.rpc("get_sales_report", {
-        p_from: startFor(range).toISOString(), p_to: end.toISOString(),
-        p_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, p_hourly: range === "today",
+        p_from: bounds.from, p_to: bounds.to,
+        p_timezone: RESTAURANT_TIME_ZONE, p_hourly: range === "today",
       }).abortSignal(controller.signal);
       if (controller.signal.aborted) return;
       if (error) setMessage(error.message);

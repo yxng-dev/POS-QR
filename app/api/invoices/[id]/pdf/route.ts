@@ -3,6 +3,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import PDFDocument from "pdfkit";
+import { RESTAURANT_TIME_ZONE } from "@/lib/restaurant-time";
 
 export const runtime = "nodejs";
 
@@ -53,10 +54,10 @@ function localizedDate(value: string, language: Language, timeZone?: string) {
   if (Number.isNaN(date.getTime())) return value;
   try {
     return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", {
-      dateStyle: "short", timeStyle: "short", ...(timeZone ? { timeZone } : {}),
+      dateStyle: "short", timeStyle: "short", timeZone: timeZone || RESTAURANT_TIME_ZONE,
     }).format(date);
   } catch {
-    return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", { dateStyle: "short", timeStyle: "short" }).format(date);
+    return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: RESTAURANT_TIME_ZONE }).format(date);
   }
 }
 

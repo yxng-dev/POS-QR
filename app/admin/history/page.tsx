@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Ban, Banknote, CalendarDays, CreditCard, Download, MessageCircle, Printer, ReceiptText, Search, UserRound, X } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { supabase } from "@/lib/supabase";
 import { useI18n } from "@/lib/i18n";
+import { RESTAURANT_TIME_ZONE, restaurantDateKey, restaurantDayBounds } from "@/lib/restaurant-time";
 import { useWorkspaceSession } from "@/components/workspace-frame";
 
 type InvoiceItem = {
@@ -41,23 +42,29 @@ type Invoice = {
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
 
+function subscribeToRestaurantDate(onChange: () => void) {
+  const timer = window.setInterval(onChange, 30_000);
+  return () => window.clearInterval(timer);
+}
+
 export default function HistoryPage() {
   const { locale } = useI18n();
   const { cache, staff } = useWorkspaceSession();
   const tr = useCallback((vi: string, de: string) => locale === "de" ? de : vi, [locale]);
-  const initialDate = new Date().toISOString().slice(0, 10);
-  const [date, setDate] = useState(initialDate);
-  const [invoices, setInvoices] = useState<Invoice[]>(() => (cache.get(`history:${initialDate}`) as Invoice[] | undefined) ?? []);
+  const today = useSyncExternalStore(subscribeToRestaurantDate, restaurantDateKey, () => "");
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const date = selectedDate ?? today;
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
-    const start = new Date(`${date}T00:00:00`);
-    const end = new Date(`${date}T23:59:59.999`);
+    if (!date) return;
+    const bounds = restaurantDayBounds(date);
     const { data, error } = await supabase.from("invoices")
       .select("*,table:restaurant_tables(number,label),creator:staff!invoices_created_by_fkey(name),invoice_items(*)")
-      .gte("paid_at", start.toISOString()).lte("paid_at", end.toISOString())
+      .gte("paid_at", bounds.from).lt("paid_at", bounds.to)
       .order("paid_at", { ascending: false });
     if (error) setMessage(error.message);
     else {
@@ -136,7 +143,7 @@ export default function HistoryPage() {
       <div><p className="section-kicker">{tr("Lịch sử hóa đơn", "Rechnungsverlauf")}</p><h1 className="page-title">{tr("Lịch sử hóa đơn.", "Rechnungsverlauf.")}</h1><p className="muted">{filtered.length} {tr("giao dịch", "Transaktionen")}</p></div>
       <div className="invoice-head-actions">
         <label className="invoice-search"><Search size={15} /><input placeholder={tr("Mã hóa đơn hoặc bàn", "Rechnung oder Tisch")} value={query} onChange={event => setQuery(event.target.value)} /></label>
-        <label className="date-filter"><CalendarDays size={15} /><input type="date" value={date} onChange={event => { setDate(event.target.value); setSelected(null); }} /></label>
+        <label className="date-filter"><CalendarDays size={15} /><input type="date" value={date} onChange={event => { setSelectedDate(event.target.value); setSelected(null); }} /></label>
       </div>
     </div>
     <div className="invoice-overview">
@@ -149,7 +156,7 @@ export default function HistoryPage() {
       <div className="invoice-list">
         {filtered.map(invoice => <button className={`${selected?.id === invoice.id ? "active" : ""} ${invoice.voided_at ? "voided" : ""}`} key={invoice.id} onClick={() => setSelected(invoice)}>
           <span className="invoice-list-icon"><ReceiptText size={18} /></span>
-          <span><b>{tr("Bàn", "Tisch")} {invoice.table?.label || invoice.table?.number || "—"} <small>#HD-{invoice.invoice_number}</small></b><i>{new Date(invoice.paid_at).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit" })} · {invoice.creator?.name || "—"}</i></span>
+          <span><b>{tr("Bàn", "Tisch")} {invoice.table?.label || invoice.table?.number || "—"} <small>#HD-{invoice.invoice_number}</small></b><i>{new Date(invoice.paid_at).toLocaleTimeString(locale === "de" ? "de-DE" : "vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: RESTAURANT_TIME_ZONE })} · {invoice.creator?.name || "—"}</i></span>
           <strong>{invoice.voided_at ? tr("ĐÃ HỦY", "STORNIERT") : money(invoice.total)}</strong>
         </button>)}
         {!filtered.length && <div className="empty-state">{tr("Không có hóa đơn trong ngày này.", "Keine Rechnungen an diesem Tag.")}</div>}
@@ -157,7 +164,7 @@ export default function HistoryPage() {
       <div className={`invoice-panel ${selected ? "open" : ""}`}>
         {selected ? <>
           <header><div><p>RECHNUNG · #HD-{selected.invoice_number}</p><h2>{tr("Bàn", "Tisch")} {selected.table?.label || selected.table?.number}</h2></div><button onClick={() => setSelected(null)}><X size={18} /></button></header>
-          <div className="invoice-hero-meta"><span>{new Date(selected.paid_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN")}</span><span><UserRound size={13} /> {selected.creator?.name || "—"}</span><span>{selected.payment_method === "cash" ? <Banknote size={13} /> : <CreditCard size={13} />} {selected.payment_method}</span></div>
+          <div className="invoice-hero-meta"><span>{new Date(selected.paid_at).toLocaleString(locale === "de" ? "de-DE" : "vi-VN", { timeZone: RESTAURANT_TIME_ZONE })}</span><span><UserRound size={13} /> {selected.creator?.name || "—"}</span><span>{selected.payment_method === "cash" ? <Banknote size={13} /> : <CreditCard size={13} />} {selected.payment_method}</span></div>
           {selected.voided_at && <p className="invoice-void-notice"><Ban size={16} />{tr("Hóa đơn đã hủy", "Rechnung storniert")} · {selected.void_reason}</p>}
           <div className="invoice-snapshot-items">{selected.invoice_items.map(item => <div key={item.id}><span><b>{item.quantity} × {locale === "de" && item.item_name_de ? item.item_name_de : item.item_name}</b>{item.note && <small>{item.note}</small>}<i>{item.item_discount_percent > 0 && <del>{money(item.original_unit_price ?? item.unit_price)}</del>}{money(item.unit_price)}{item.item_discount_percent > 0 && <em>−{item.item_discount_percent}%</em>}</i></span><strong>{money(item.line_total)}</strong></div>)}</div>
           <div className="invoice-calculation">

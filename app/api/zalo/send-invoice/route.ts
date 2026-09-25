@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { isActiveStaffRole } from "@/lib/staff-validation";
+import { RESTAURANT_TIME_ZONE } from "@/lib/restaurant-time";
 
 const money = (value: number) =>
   new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value / 100);
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest) {
   const lines = [
     `🧾 HUMAMI BILL #${invoice.invoice_number}`, separator,
     `🪑 Bàn: ${invoice.table?.label || invoice.table?.number || "-"}`,
-    `🕒 ${new Date(invoice.paid_at).toLocaleString("de-DE")}`,
+    `🕒 ${new Date(invoice.paid_at).toLocaleString("de-DE", { timeZone: RESTAURANT_TIME_ZONE })}`,
     `👤 Nhân viên: ${staff.name}`, separator,
     ...invoice.invoice_items.flatMap((item: { item_name: string; quantity: number; unit_price: number; item_discount_percent?: number; line_total: number }) => [
       `${item.quantity} × ${item.item_name}`,

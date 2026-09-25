@@ -59,11 +59,11 @@ function localizedDate(value, language, timeZone) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  const options = { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", ...(timeZone ? { timeZone } : {}) };
+  const options = { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: timeZone || "Europe/Berlin" };
   try {
     return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", options).format(date);
   } catch {
-    delete options.timeZone;
+    options.timeZone = "Europe/Berlin";
     return new Intl.DateTimeFormat(language === "de" ? "de-DE" : "vi-VN", options).format(date);
   }
 }
