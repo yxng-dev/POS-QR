@@ -354,28 +354,35 @@ export function PosWorkspace({ floorOnly = false }: { floorOnly?: boolean }) {
     setSavingId("submit");
     setMessage("");
     if (!draftQty) {
-      const jobs = kitchenItems.map(item => {
+      const itemsByStation = new Map<string, typeof kitchenItems>();
+      for (const item of kitchenItems) {
         const station = item.custom_kitchen_category ?? ((item.custom_item_type ?? item.menu_item?.item_type) === "DRINK" ? "BAR" : "KITCHEN");
-        return {
-          job_type: "kitchen" as const,
+        const group = itemsByStation.get(station) ?? [];
+        group.push(item);
+        itemsByStation.set(station, group);
+      }
+      const submittedAt = new Date().toISOString();
+      const jobs = [...itemsByStation.entries()].map(([station, items]) => ({
+        job_type: "kitchen" as const,
+        station,
+        order_id: selectedOrder.id,
+        idempotency_key: `kitchen-reprint-group:${selectedOrder.id}:${station}:${crypto.randomUUID()}`,
+        payload: {
+          order_number: selectedOrder.order_number,
+          table: selectedTable?.number,
+          submitted_at: submittedAt,
           station,
-          order_id: selectedOrder.id,
-          idempotency_key: `kitchen-reprint:${item.id}:${crypto.randomUUID()}`,
-          payload: {
-            order_number: selectedOrder.order_number,
-            table: selectedTable?.number,
-            submitted_at: new Date().toISOString(),
-            item_name: item.custom_name ?? item.menu_item?.name,
-            item_name_de: item.custom_name_de ?? item.menu_item?.name_de ?? item.custom_name ?? item.menu_item?.name,
+          is_reprint: true,
+          items: items.map(item => ({
+            name: item.custom_name ?? item.menu_item?.name,
+            name_de: item.custom_name_de ?? item.menu_item?.name_de ?? item.custom_name ?? item.menu_item?.name,
             quantity: item.quantity,
             note: item.note,
-            station,
-            is_reprint: true,
-          },
-        };
-      });
+          })),
+        },
+      }));
       const { error } = await supabase.from("print_jobs").insert(jobs);
-      setMessage(error ? error.message : tr(`Đã in lại ${jobs.length} món tới bếp / bar.`, `${jobs.length} Artikel erneut an Küche / Bar gedruckt.`));
+      setMessage(error ? error.message : tr(`Đã in lại ${kitchenItems.length} món tới bếp / bar.`, `${kitchenItems.length} Artikel erneut an Küche / Bar gedruckt.`));
       setSavingId(null);
       return !error;
     }

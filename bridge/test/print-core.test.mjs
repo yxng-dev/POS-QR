@@ -99,6 +99,43 @@ test("keeps kitchen quantities and notes visually prominent", () => {
   assert.match(result.css, /font-size:2\.5em/);
 });
 
+test("renders a grouped kitchen payload as one ticket with every item", () => {
+  const result = renderJobHtml({
+    job_type: "kitchen",
+    payload: {
+      locale: "vi", order_number: "84", table: "01", station: "KITCHEN",
+      items: [
+        { name: "100. Crispy Tofu Nigiri", name_de: "100. Crispy Tofu Nigiri", quantity: 1 },
+        { name: "104. Sake Nigiri", name_de: "104. Sake Nigiri", quantity: 2, note: "Ít wasabi" },
+        { name: "107. Ebi Nigiri", name_de: "107. Ebi Nigiri", quantity: 1 },
+      ],
+    },
+  }, [{ key: "print_template_kitchen", value: { report_blocks: [{ id: "items", visible: true }] } }]);
+  assert.equal((result.html.match(/class="kitchen-line"/g) || []).length, 3);
+  assert.match(result.html, /Crispy Tofu Nigiri/);
+  assert.match(result.html, /class="kitchen-quantity">2×/);
+  assert.match(result.html, /Ít wasabi/);
+  assert.match(result.html, /Ebi Nigiri/);
+  assert.equal((result.html.match(/<article/g) || []).length, 1);
+});
+
+test("renders grouped kitchen items with German names when locale is de", () => {
+  const result = renderJobHtml({
+    job_type: "kitchen",
+    payload: {
+      locale: "de", order_number: "85", table: "02", station: "BAR",
+      items: [
+        { name: "Trà bạc hà", name_de: "Minztee", quantity: 1 },
+        { name: "Cà phê", name_de: "Kaffee", quantity: 3 },
+      ],
+    },
+  }, [{ key: "print_template_kitchen", value: { default_language: "de", report_blocks: [{ id: "items", visible: true }] } }]);
+  assert.equal((result.html.match(/class="kitchen-line"/g) || []).length, 2);
+  assert.match(result.html, /Minztee/);
+  assert.doesNotMatch(result.html, /Trà bạc hà/);
+  assert.match(result.html, /class="kitchen-quantity">3×/);
+});
+
 test("keeps long restaurant names on one balanced line", () => {
   const result = renderJobHtml({ job_type: "receipt", payload: {} }, [
     { key: "store_profile", value: { name: "humamirestaurant" } },

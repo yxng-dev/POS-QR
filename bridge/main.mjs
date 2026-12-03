@@ -106,7 +106,7 @@ async function enrichLocalizedJob(job) {
     if (error) await log("error", "invoice translation lookup failed", { id: job.id, error: error.message });
     else return { ...job, payload: { ...payload, items: mergeInvoiceItemTranslations(payload.items, data || []) } };
   }
-  if (job.job_type === "kitchen" && job.order_id && !payload.item_name_de) {
+  if (job.job_type === "kitchen" && job.order_id && !Array.isArray(payload.items) && payload.item_name && !payload.item_name_de) {
     const { data, error } = await supabase.from("order_items").select("custom_name,custom_name_de,menu_item:menu_items(name,name_de)").eq("order_id", job.order_id).limit(100);
     if (error) await log("error", "kitchen translation lookup failed", { id: job.id, error: error.message });
     else {

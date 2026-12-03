@@ -95,12 +95,15 @@ function renderItems(job, items, language) {
   const copy = COPY[language] || COPY.vi;
   const payload = job.payload || {};
   if (job.job_type === "kitchen") {
-    return `<div class="items kitchen-items">
-      <div class="kitchen-line">
-        <b class="kitchen-quantity">${escapeHtml(payload.quantity || 1)}×</b>
-        <span class="item-name">${escapeHtml(localizedItemName(payload, language))}</span>
+    // Grouped payloads carry an items array and print as ONE ticket per
+    // station; legacy payloads hold a single item at the top level.
+    const lines = items.length ? items : [payload];
+    const rows = lines.map(item => `<div class="kitchen-line">
+        <b class="kitchen-quantity">${escapeHtml(item.quantity || 1)}×</b>
+        <span class="item-name">${escapeHtml(localizedItemName(item, language))}</span>
       </div>
-      ${payload.note ? `<div class="note"><span>${escapeHtml(copy.note)}</span>${escapeHtml(payload.note)}</div>` : ""}
+      ${item.note ? `<div class="note"><span>${escapeHtml(copy.note)}</span>${escapeHtml(item.note)}</div>` : ""}`).join("");
+    return `<div class="items kitchen-items">${rows}
     </div>`;
   }
   const rows = items.map(item => `<div class="item">
@@ -122,7 +125,7 @@ function renderPayment(payload, language) {
 export function receiptCss(config = {}, jobType = "receipt") {
   const rowPadding = config.density === "compact" ? 5 : 8;
   const fontSize = Math.min(16, Math.max(9, Number(config.font_size) || 12));
-  const kitchenCss = jobType === "kitchen" ? `.receipt-meta{margin-bottom:12px}.kitchen-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;padding:12px 0;border-block:2px solid #000}.kitchen-quantity{font-size:2.5em;line-height:1}.kitchen-line .item-name{font-size:1.5em;font-weight:900;line-height:1.15}.note{margin-top:9px;padding:9px;border:2px solid #000;font-size:1.15em;font-weight:800}.note span{display:block;margin-bottom:3px;font-size:.68em;letter-spacing:.08em;text-transform:uppercase}` : "";
+  const kitchenCss = jobType === "kitchen" ? `.receipt-meta{margin-bottom:12px}.kitchen-items{border-block:2px solid #000}.kitchen-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;padding:12px 0}.kitchen-line + .kitchen-line{border-top:1px dotted #777}.kitchen-quantity{font-size:2.5em;line-height:1}.kitchen-line .item-name{font-size:1.5em;font-weight:900;line-height:1.15}.note{margin-top:9px;padding:9px;border:2px solid #000;font-size:1.15em;font-weight:800}.note span{display:block;margin-bottom:3px;font-size:.68em;letter-spacing:.08em;text-transform:uppercase}` : "";
   return `#print-content{font-size:${fontSize}px;line-height:1.35;font-variant-numeric:tabular-nums}.receipt{width:100%}.receipt-logo-wrap{display:grid;place-items:center;margin:0 0 8px}.receipt-logo{display:block;max-width:68%;max-height:68px;object-fit:contain}.brand{text-align:center;max-width:100%;font-size:1.75em;font-weight:900;letter-spacing:.07em;line-height:1.05;overflow-wrap:normal;word-break:normal}.brand-long{font-size:1.35em;letter-spacing:.035em;white-space:nowrap}.brand-extra-long{font-size:1.08em;letter-spacing:0;line-height:1.1;overflow-wrap:anywhere}.subtitle{text-align:center;margin:4px 0 0;font-size:.82em;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.address{text-align:center;margin:6px auto 0;max-width:92%;font-size:.82em;line-height:1.4}.address span{display:block}.custom-text{text-align:center;margin:9px 0;padding:7px 0;border-block:1px dashed #777;font-weight:700}.receipt-meta{margin:13px 0 5px;padding:9px 0;border-top:2px solid #000;border-bottom:1px solid #000}.receipt-type{text-align:center;margin-bottom:8px;font-size:1.08em;font-weight:900;letter-spacing:.08em}.meta-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.meta-cell{min-width:0}.meta-cell span{display:block;font-size:.67em;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.meta-cell b{display:block;margin-top:1px;overflow-wrap:anywhere}.meta-table{text-align:right}.meta-time{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-top:5px;border-top:1px dotted #777}.meta-time span,.meta-time b{display:inline;margin:0}.items{margin-top:4px}.items-head{display:flex;justify-content:space-between;gap:8px;padding:5px 0 4px;border-bottom:1px solid #000;font-size:.68em;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.item{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:${rowPadding}px 0;border-bottom:1px dotted #777}.item-main{display:flex;min-width:0;flex:1;gap:6px}.item-quantity{flex:0 0 auto;min-width:2em}.item-name{min-width:0;flex:1;overflow-wrap:anywhere}.item-name small{display:block;margin-top:2px;font-size:.78em;font-weight:400}.item-price{flex:0 0 auto;white-space:nowrap}.row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:${Math.max(4, rowPadding - 2)}px 0}.row span{min-width:0}.row b{flex:0 0 auto;white-space:nowrap}.summary-row{border-bottom:1px dotted #777}.discount-row{font-weight:700}.grand-total{margin-top:5px;padding:9px 0;border-block:2px solid #000;font-size:1.42em;font-weight:900}.payment-details{padding:6px 0;border-bottom:1px solid #000}.payment-row{display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:.88em}.payment-row b{white-space:nowrap}.footer{text-align:center;margin-top:14px;padding-top:11px;border-top:1px dashed #777;font-weight:700;line-height:1.45}${kitchenCss}`;
 }
 
